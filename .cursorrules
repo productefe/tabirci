@@ -1,0 +1,11 @@
+Bu proje: Tabirci — Türkçe, ses-öncelikli rüya günlüğü (React Native + Expo + Supabase).
+Kurallar:
+- API anahtarları asla istemci koduna yazılmaz; tüm AI/STT çağrıları supabase/functions/ altındaki Edge Function'lardan yapılır.
+- Her Edge Function önce usage_quotas tablosundan günlük kota kontrolü yapar.
+- Her yeni tabloda RLS zorunlu: auth.uid() = user_id.
+- LLM çağrıları lib/llm.ts sarmalayıcısından geçer; sağlayıcıya özel kod dağıtılmaz.
+- Extraction ve yorum üretimi ayrı fonksiyonlardır; tek prompt'ta birleştirilmez.
+- Yorum promptlarında: kaynaklarda olmayan geleneksel anlam üretme; psikolojik bölümde tanı/kesinlik dili kullanma.
+- UI dili Türkçe. Kod ve değişken adları İngilizce.
+- TypeScript strict. Her ekran expo-router ile app/ altında.
+- Bir görevi bitirince ne yaptığını 3-5 maddede özetle; istenmeyen ekstra özellik ekleme.
