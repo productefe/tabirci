@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -156,11 +157,17 @@ export default function SignInScreen() {
           </AppText>
         </Pressable>
 
-        <AppText variant="caption" tone="mist" style={styles.legal}>
-          Kayıt olarak kişisel arşivini oluşturursun. Rüyaların sana aittir; istediğin zaman JSON
-          olarak dışa aktarabilir veya hesabını silebilirsin. Yorumlar sembolik farkındalık
-          içindir; tıbbi değerlendirme değildir.
-        </AppText>
+        <View style={styles.legalRow}>
+          <Link href="/profile/methodology" accessibilityLabel="Gizlilik Politikası">
+            <AppText variant="link">Gizlilik Politikası</AppText>
+          </Link>
+          <AppText variant="caption" tone="mist">
+            {' · '}
+          </AppText>
+          <Link href="/profile/methodology" accessibilityLabel="Kullanım Koşulları">
+            <AppText variant="link">Kullanım Koşulları</AppText>
+          </Link>
+        </View>
       </KeyboardAvoidingView>
     </Screen>
   );
@@ -201,9 +208,11 @@ const styles = StyleSheet.create({
   toggleText: {
     textAlign: 'center',
   },
-  legal: {
-    lineHeight: 20,
-    textAlign: 'center',
+  legalRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
     marginTop: Spacing.two,
   },
 });

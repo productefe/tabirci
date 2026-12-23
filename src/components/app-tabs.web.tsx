@@ -6,23 +6,26 @@ import {
   TabTriggerSlotProps,
   TabListProps,
 } from 'expo-router/ui';
-import { Pressable, View, StyleSheet, ScrollView } from 'react-native';
+import { Pressable, View, StyleSheet, ScrollView, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText } from '@/components/ui/app-text';
+import { Icon, type AppIconName } from '@/components/ui/icon';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePatternInsightBadge } from '@/hooks/use-pattern-insight-badge';
 import { useTheme } from '@/hooks/use-theme';
 
 const TABS = [
-  { name: 'home', href: '/', label: 'Bugün' },
-  { name: 'calendar', href: '/calendar', label: 'Takvim' },
-  { name: 'patterns', href: '/patterns', label: 'Desenler' },
-  { name: 'archive', href: '/archive', label: 'Arşiv' },
-  { name: 'profile', href: '/profile', label: 'Profil' },
+  { name: 'home', href: '/', label: 'Bugün', icon: 'home' as AppIconName },
+  { name: 'calendar', href: '/calendar', label: 'Takvim', icon: 'calendar' as AppIconName },
+  { name: 'patterns', href: '/patterns', label: 'Desenler', icon: 'patterns' as AppIconName },
+  { name: 'archive', href: '/archive', label: 'Arşiv', icon: 'archive' as AppIconName },
+  { name: 'profile', href: '/profile', label: 'Profil', icon: 'profile' as AppIconName },
 ] as const;
 
-/** Web tab shell — solid surface, theme primary selection, safe-area aware */
+/** Web tab shell — icon-only, theme primary selection, safe-area aware */
 export default function AppTabs() {
+  const unseenInsight = usePatternInsightBadge();
+
   return (
     <Tabs>
       <TabSlot style={{ height: '100%' }} />
@@ -30,7 +33,11 @@ export default function AppTabs() {
         <CustomTabList>
           {TABS.map((tab) => (
             <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
-              <TabButton>{tab.label}</TabButton>
+              <TabButton
+                icon={tab.icon}
+                label={tab.label}
+                showDot={tab.name === 'patterns' && unseenInsight}
+              />
             </TabTrigger>
           ))}
         </CustomTabList>
@@ -39,28 +46,28 @@ export default function AppTabs() {
   );
 }
 
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+export function TabButton({
+  icon,
+  label,
+  showDot,
+  isFocused,
+  ref: _ref,
+  ...props
+}: TabTriggerSlotProps & { icon: AppIconName; label: string; showDot?: boolean }) {
   const theme = useTheme();
 
   return (
     <Pressable
-      {...props}
+      {...(props as PressableProps)}
+      accessibilityLabel={label}
       style={({ pressed }) => [
         styles.tabButton,
-        {
-          backgroundColor: isFocused ? theme.accentMuted : 'transparent',
-          opacity: pressed ? 0.75 : 1,
-        },
+        { opacity: pressed ? 0.75 : 1 },
       ]}>
-      <AppText
-        variant="meta"
-        style={{
-          color: isFocused ? theme.primary : theme.mist,
-          fontWeight: isFocused ? '600' : '500',
-        }}
-        numberOfLines={2}>
-        {children}
-      </AppText>
+      <View>
+        <Icon name={icon} size={22} color={isFocused ? theme.primary : theme.mist} />
+        {showDot ? <View style={[styles.dot, { backgroundColor: theme.gold }]} /> : null}
+      </View>
     </Pressable>
   );
 }
@@ -119,8 +126,15 @@ const styles = StyleSheet.create({
     minWidth: 44,
     paddingVertical: Spacing.one,
     paddingHorizontal: Spacing.two,
-    borderRadius: Spacing.two,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dot: {
+    position: 'absolute',
+    top: -1,
+    right: -3,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
 });

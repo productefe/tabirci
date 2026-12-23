@@ -58,10 +58,7 @@ export async function createDream(input: CreateDreamInput): Promise<{ data: Drea
       intensity: input.intensity,
       clarity: input.clarity,
       is_nightmare: input.isNightmare,
-      title:
-        input.inputType === 'feeling_only'
-          ? 'His kaydı'
-          : (input.editedTranscript ?? input.transcript)?.slice(0, 48) || 'Rüya kaydı',
+      title: input.inputType === 'feeling_only' ? 'His kaydı' : null,
     })
     .select('*')
     .single();

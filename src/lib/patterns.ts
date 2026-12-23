@@ -194,4 +194,67 @@ export async function fetchPatternsSnapshot(): Promise<PatternsSnapshot> {
   };
 }
 
+export function buildPrimaryInsight(
+  snapshot: PatternsSnapshot,
+): { title: string; body: string } {
+  const { thisMonthCount, lastMonthCount, topSymbols, emotionDistribution, dreamCount } =
+    snapshot;
+
+  if (dreamCount === 1) {
+    return {
+      title: 'İlk kayıt',
+      body: 'Tek bir kayıtla desen henüz oluşmaz. Birkaç gece daha ekledikçe tekrarlar burada toplanır.',
+    };
+  }
+
+  if (lastMonthCount === 0 && thisMonthCount > 0) {
+    return {
+      title: 'Bu ayın temposu',
+      body: `Bu ay ${thisMonthCount} kayıt var. Geçen aya ait kayıt olmadığı için aylar arası karşılaştırma yapılamıyor.`,
+    };
+  }
+
+  if (thisMonthCount > lastMonthCount && lastMonthCount > 0) {
+    return {
+      title: 'Kayıt temposu',
+      body: `Bu ay kayıtların geçen aya göre arttı (${thisMonthCount} / ${lastMonthCount}). Bu bir neden değil — yalnızca sıklık farkı.`,
+    };
+  }
+
+  if (thisMonthCount < lastMonthCount && thisMonthCount >= 0) {
+    return {
+      title: 'Kayıt temposu',
+      body: `Bu ay geçen aya göre daha az kayıt var (${thisMonthCount} / ${lastMonthCount}). Tempo değişimi tek başına anlam taşımaz.`,
+    };
+  }
+
+  if (thisMonthCount === lastMonthCount && thisMonthCount > 0) {
+    return {
+      title: 'Kayıt temposu',
+      body: `Bu ay ve geçen ay aynı sayıda kayıt var (${thisMonthCount}). Tempo şimdilik dengeli görünüyor.`,
+    };
+  }
+
+  const topSymbol = topSymbols[0];
+  if (topSymbol && topSymbol.count >= 2) {
+    return {
+      title: 'Tekrarlayan sembol',
+      body: `Arşivinde en sık eşleşen sembol: ${formatDisplayLabel(topSymbol.label)} (${topSymbol.count} eşleşme). Bu, gelenek yorumlarından sayılan tekrarları gösterir.`,
+    };
+  }
+
+  const topEmotion = emotionDistribution[0];
+  if (topEmotion && topEmotion.count >= 2) {
+    return {
+      title: 'Sık geçen duygu',
+      body: `En sık işaretlediğin duygu: ${formatDisplayLabel(topEmotion.label)} (${topEmotion.count}). Bu klinik bir teşhis değil; senin etiketlerinden bir özet.`,
+    };
+  }
+
+  return {
+    title: 'Desenler birikiyor',
+    body: `Arşivinde ${dreamCount} kayıt var. Tekrarlar netleştikçe burada sakin bir özet göreceksin.`,
+  };
+}
+
 export { SYMBOL_PREVIEW, EMOTION_PREVIEW, MIN_DREAMS_FOR_PATTERNS };

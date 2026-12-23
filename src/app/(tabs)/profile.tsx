@@ -203,7 +203,7 @@ export default function ProfileScreen() {
   return (
     <Screen scroll edges={['top']} tabBar>
       <View style={styles.summary} accessibilityRole="header">
-        <AppText variant="title">Profil</AppText>
+        <AppText variant="brand">Profil</AppText>
         <AppText variant="meta" tone="mist" numberOfLines={2}>
           {user?.email ?? 'Hesap'}
         </AppText>
@@ -284,7 +284,7 @@ export default function ProfileScreen() {
                   {
                     borderColor: selected ? theme.primary : theme.border,
                     backgroundColor: selected ? theme.accentMuted : 'transparent',
-                    borderWidth: selected ? 1.5 : StyleSheet.hairlineWidth,
+                    borderWidth: 1,
                   },
                   index === INTERPRETATION_PREFERENCES.length - 1 && styles.prefLast,
                 ]}>

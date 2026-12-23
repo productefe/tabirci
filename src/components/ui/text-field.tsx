@@ -9,7 +9,7 @@ import {
 
 import { AppText } from '@/components/ui/app-text';
 import { MIN_TOUCH } from '@/components/ui/tokens';
-import { Radius, Spacing } from '@/constants/theme';
+import { Border, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type FieldProps = TextInputProps & {
@@ -88,12 +88,13 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   wrap: { gap: Spacing.two },
   input: {
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: Border.hairline,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
     fontSize: 16,
     lineHeight: 22,
+    fontFamily: Fonts.sans,
     minHeight: MIN_TOUCH,
   },
   area: {

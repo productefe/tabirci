@@ -2,10 +2,6 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { BorderStripArtwork } from '@/components/motifs/border-strip';
-import { DreamTraceArtwork } from '@/components/motifs/dream-trace';
-import { ThresholdArchArtwork } from '@/components/motifs/threshold-arch';
-import { ThresholdSealArtwork } from '@/components/motifs/threshold-seal';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { Screen } from '@/components/ui/screen';
@@ -17,57 +13,23 @@ const SLIDES = [
     eyebrow: 'Kaydet',
     title: 'Rüyanı kaydet',
     body: 'Rüyanı sesle, yazıyla veya yalnızca hissinle kaydet.',
-    motif: 'record' as const,
   },
   {
     eyebrow: 'Anla',
     title: 'Gelenekleri ayrı ayrı incele',
     body: 'Farklı yorum geleneklerini ayrı ayrı incele.',
-    motif: 'understand' as const,
   },
   {
     eyebrow: 'Keşfet',
     title: 'Tekrarlarını gör',
     body: 'Zamanla kendi tekrar eden sembol ve duygularını gör.',
-    motif: 'discover' as const,
   },
   {
     eyebrow: 'Gizlilik',
     title: 'Kişisel arşivin',
     body: 'Kayıtların kişisel arşivinin parçasıdır. Verilerin sana aittir; istediğin zaman dışa aktarabilir veya hesabını silebilirsin. Yorumlar sembolik farkındalık içindir — tıbbi değerlendirme değildir.',
-    motif: 'privacy' as const,
   },
 ] as const;
-
-function SlideMotif({ kind }: { kind: (typeof SLIDES)[number]['motif'] }) {
-  switch (kind) {
-    case 'record':
-      return (
-        <View style={styles.motifStack} accessibilityElementsHidden>
-          <ThresholdSealArtwork size={72} tone="plum" />
-          <DreamTraceArtwork width={148} tone="plum" opacity={0.8} />
-        </View>
-      );
-    case 'understand':
-      return (
-        <View style={styles.motifSolo} accessibilityElementsHidden>
-          <ThresholdArchArtwork size={110} tone="plum" />
-        </View>
-      );
-    case 'discover':
-      return (
-        <View style={styles.motifSolo} accessibilityElementsHidden>
-          <ThresholdSealArtwork size={80} tone="plum" />
-        </View>
-      );
-    case 'privacy':
-      return (
-        <View style={styles.motifSolo} accessibilityElementsHidden>
-          <BorderStripArtwork width={200} tone="ink" opacity={0.7} />
-        </View>
-      );
-  }
-}
 
 /** Short product intro — no skip (product requires completing into permissions). */
 export default function OnboardingIntroScreen() {
@@ -109,8 +71,6 @@ export default function OnboardingIntroScreen() {
             />
           ))}
         </View>
-
-        <SlideMotif kind={slide.motif} />
 
         <View style={styles.copy}>
           <AppText variant="label" tone="primary">
@@ -158,13 +118,6 @@ const styles = StyleSheet.create({
   dot: {
     height: 8,
     borderRadius: Radius.full,
-  },
-  motifStack: {
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  motifSolo: {
-    alignItems: 'center',
   },
   copy: {
     gap: Spacing.three,

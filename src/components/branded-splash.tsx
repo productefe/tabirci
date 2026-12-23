@@ -1,14 +1,14 @@
-import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/ui/app-text';
 import { BrandSplash } from '@/constants/theme';
 
 const EXIT_MS = 350;
 
 type BrandedSplashOverlayProps = {
-  /** Keep the branded overlay visible (e.g. while auth/profile bootstraps). */
+  /** Keep the branded overlay visible while fonts/auth bootstrap. */
   blocking?: boolean;
 };
 
@@ -28,8 +28,9 @@ export function BrandedSplashOverlay({ blocking = false }: BrandedSplashOverlayP
   }
 
   useEffect(() => {
+    if (blocking) return;
     void SplashScreen.hideAsync();
-  }, []);
+  }, [blocking]);
 
   useEffect(() => {
     if (blocking) return;
@@ -47,16 +48,12 @@ export function BrandedSplashOverlay({ blocking = false }: BrandedSplashOverlayP
     <View
       style={[styles.splashOverlay, blocking ? styles.splashBlocking : styles.splashFloating]}
       pointerEvents="none">
-      <Image style={styles.image} source={require('@/assets/images/expo-logo.png')} />
+      <AppText variant="brand">Tabirci</AppText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  image: {
-    width: 76,
-    height: 71,
-  },
   splashOverlay: {
     backgroundColor: BrandSplash,
     alignItems: 'center',

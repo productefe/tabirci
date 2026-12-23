@@ -1,6 +1,5 @@
 export { MotifAppear } from '@/components/motifs/motif-appear';
 export { PatternSealEntrance } from '@/components/motifs/pattern-seal-entrance';
-export { DreamTraceReveal } from '@/components/motifs/dream-trace-reveal';
 export {
   MotifBase,
   resolveMotifColor,

@@ -1,4 +1,4 @@
-import { useNavigation, useRouter } from 'expo-router';
+import { usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -25,15 +25,13 @@ import {
 /** Transkript inceleme — editable text already supported; no audio playback exists */
 export default function TranscriptScreen() {
   const router = useRouter();
-  const navigation = useNavigation();
   const [draft, setDraft] = useState<DreamDraft | null>(() => getDreamDraft());
   const initial = draft?.editedTranscript ?? draft?.transcript ?? '';
   const [text, setText] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(() => getDreamDraft()?.inputType === 'voice');
-  const textRef = useRef(text);
   const initialRef = useRef(initial);
-  const allowLeaveRef = useRef(false);
+  const [allowLeave, setAllowLeave] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,29 +53,22 @@ export default function TranscriptScreen() {
     };
   }, [router]);
 
-  useEffect(() => {
-    textRef.current = text;
-  }, [text]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener('beforeRemove', (e) => {
-      if (allowLeaveRef.current) return;
-      if (textRef.current.trim() === initialRef.current.trim()) return;
-      e.preventDefault();
+  usePreventRemove(
+    text.trim() !== initialRef.current.trim() && !allowLeave,
+    ({ repeat }) => {
       Alert.alert('Düzenlemeyi bırak', 'Değişiklikler kaydedilmedi. Çıkmak istediğine emin misin?', [
         { text: 'Kal', style: 'cancel' },
         {
           text: 'Çık',
           style: 'destructive',
           onPress: () => {
-            allowLeaveRef.current = true;
-            navigation.dispatch(e.data.action);
+            setAllowLeave(true);
+            repeat();
           },
         },
       ]);
-    });
-    return unsub;
-  }, [navigation]);
+    },
+  );
 
   function handleApprove() {
     const trimmed = text.trim();
@@ -85,7 +76,7 @@ export default function TranscriptScreen() {
       setError('Transkript çok kısa. Düzenleyip onayla.');
       return;
     }
-    allowLeaveRef.current = true;
+    setAllowLeave(true);
     ensureDreamDraft({
       inputType: draft?.inputType ?? 'voice',
       transcript: draft?.transcript ?? trimmed,

@@ -71,13 +71,24 @@ function todayUtcDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function cleanTitle(raw: unknown): string | null {
+  const words = String(raw ?? "")
+    .replace(/["“”'«»]/g, "")
+    .replace(/[.!?…]+$/, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return null;
+  return words.slice(0, 5).join(" ");
+}
+
 async function extractDreamData(transcript: string): Promise<{ extraction: Extraction; model: string }> {
   const { content, model } = await completeJson(
     [
       {
         role: "system",
         content: `Sen bir rüya veri çıkarıcısısın. Yalnızca geçerli JSON döndür.
-Alanlar: summary (string), title (kısa Türkçe başlık), emotions (dizi; yalnızca şu listeden: ${EMOTION_TAXONOMY.join(", ")}),
+Alanlar: summary (string), title (3-5 kelimelik Türkçe başlık; tırnak ve nokta yok, rüyada olmayan öğe ekleme), emotions (dizi; yalnızca şu listeden: ${EMOTION_TAXONOMY.join(", ")}),
 symbols (dizi: {raw_text, normalized_symbol, context, confidence 0-1}),
 themes (dizi; yalnızca şu listeden: ${THEME_TAXONOMY.join(", ")}),
 intensity (1-5 opsiyonel), nightmare (boolean opsiyonel).
@@ -348,8 +359,9 @@ Deno.serve(async (req: Request) => {
     const sources = await retrieveTraditionalSources(admin, extraction.symbols);
     const interpretation = await generateInterpretation(transcript, extraction, sources);
 
-    if (extraction.title) {
-      await admin.from("dreams").update({ title: extraction.title }).eq("id", dreamId);
+    const title = cleanTitle(extraction.title);
+    if (title) {
+      await admin.from("dreams").update({ title }).eq("id", dreamId);
     }
 
     // Persist symbols/themes

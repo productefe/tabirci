@@ -1,15 +1,20 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
-import { Spacing } from '@/constants/theme';
+import { Border, Radius, Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type DreamListItemProps = {
   title: string;
-  date: string;
-  meta?: string;
   preview?: string | null;
+  /** Capitalised emotion label, shown as a small pill */
+  emotion?: string | null;
+  nightmare?: boolean;
+  /** Left date column; omit where the date is already shown above the list */
+  dateColumn?: { day: string; month: string };
+  /** Extra secondary line (e.g. analysis state) */
+  meta?: string | null;
   /** Feeling-only rows are distinct but equally valid journal entries */
   entryKind?: 'dream' | 'feeling';
   onPress?: () => void;
@@ -17,16 +22,24 @@ export type DreamListItemProps = {
   disabled?: boolean;
 };
 
-/**
- * Journal archive / day list row.
- * Date never clips (own row, flexShrink: 0). No cramped right-edge numbers.
- * Feeling entries stay distinct via badge only — same title typography as dreams.
- */
+function SmallPill({ label, color, border }: { label: string; color: string; border: string }) {
+  return (
+    <View style={[styles.pill, { borderColor: border }]}>
+      <AppText variant="meta" style={[styles.pillText, { color }]}>
+        {label}
+      </AppText>
+    </View>
+  );
+}
+
+/** Journal row: optional fixed date column, serif title, two-line preview, emotion pill. */
 export function DreamListItem({
   title,
-  date,
-  meta,
   preview,
+  emotion,
+  nightmare,
+  dateColumn,
+  meta,
   entryKind = 'dream',
   onPress,
   selected,
@@ -35,11 +48,13 @@ export function DreamListItem({
   const theme = useTheme();
   const isDisabled = Boolean(disabled);
   const isFeeling = entryKind === 'feeling';
+  const a11yDate = dateColumn ? `, ${dateColumn.day} ${dateColumn.month}` : '';
+  const a11yTags = [emotion, nightmare ? 'kâbus' : null, meta].filter(Boolean).join(', ');
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${isFeeling ? 'His kaydı' : 'Rüya'}: ${title}, ${date}${meta ? `, ${meta}` : ''}`}
+      accessibilityLabel={`${isFeeling ? 'His kaydı' : 'Rüya'}: ${title}${a11yDate}${a11yTags ? `, ${a11yTags}` : ''}`}
       accessibilityState={{ disabled: isDisabled, selected: Boolean(selected) }}
       disabled={isDisabled || !onPress}
       hitSlop={HIT_SLOP}
@@ -52,38 +67,44 @@ export function DreamListItem({
           opacity: isDisabled ? 0.45 : pressed ? 0.82 : 1,
         },
       ]}>
-      <View style={styles.top}>
-        <AppText variant="meta" tone="mist" style={styles.date} numberOfLines={1}>
-          {date}
-        </AppText>
-        {isFeeling ? (
-          <View
-            style={[
-              styles.badge,
-              { borderColor: theme.warning, backgroundColor: theme.warningMuted },
-            ]}>
-            <AppText variant="meta" style={{ color: theme.warning }}>
-              His
-            </AppText>
+      {dateColumn ? (
+        <View style={styles.dateColumn} accessibilityElementsHidden>
+          <Text style={[Type.dateDay, { color: theme.ink }]}>{dateColumn.day}</Text>
+          <Text style={[Type.dateMonth, { color: theme.secondary }]}>{dateColumn.month}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.body}>
+        <Text style={[Type.entryTitle, { color: theme.ink }]} numberOfLines={2}>
+          {title}
+        </Text>
+
+        {preview ? (
+          <AppText variant="caption" tone="mist" numberOfLines={2} style={styles.preview}>
+            {preview}
+          </AppText>
+        ) : null}
+
+        {meta ? (
+          <AppText variant="meta" tone="mist" numberOfLines={1}>
+            {meta}
+          </AppText>
+        ) : null}
+
+        {emotion || nightmare || isFeeling ? (
+          <View style={styles.pills}>
+            {emotion ? (
+              <SmallPill label={emotion} color={theme.primary} border={theme.secondary} />
+            ) : null}
+            {nightmare ? (
+              <SmallPill label="Kâbus" color={theme.danger} border={theme.danger} />
+            ) : null}
+            {isFeeling ? (
+              <SmallPill label="His" color={theme.gold} border={theme.gold} />
+            ) : null}
           </View>
         ) : null}
       </View>
-
-      <AppText variant="dreamTitle" style={styles.title} numberOfLines={2}>
-        {title}
-      </AppText>
-
-      {meta ? (
-        <AppText variant="meta" tone="mist" numberOfLines={2} style={styles.meta}>
-          {meta}
-        </AppText>
-      ) : null}
-
-      {preview ? (
-        <AppText variant="caption" tone="mist" numberOfLines={2} style={styles.preview}>
-          {preview}
-        </AppText>
-      ) : null}
     </Pressable>
   );
 }
@@ -92,33 +113,37 @@ const styles = StyleSheet.create({
   row: {
     minHeight: MIN_TOUCH + Spacing.three,
     paddingVertical: Spacing.three,
-    gap: Spacing.one,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  top: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.three,
+    borderBottomWidth: Border.hairline,
   },
-  date: {
+  dateColumn: {
+    width: 44,
     flexShrink: 0,
+    alignItems: 'center',
   },
-  badge: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 999,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 2,
-  },
-  title: {
-    flexShrink: 1,
+  body: {
+    flex: 1,
     minWidth: 0,
-  },
-  meta: {
-    flexShrink: 1,
+    gap: Spacing.one,
   },
   preview: {
-    marginTop: Spacing.half,
     lineHeight: 20,
+  },
+  pills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.one + Spacing.half,
+    marginTop: Spacing.one,
+  },
+  pill: {
+    borderWidth: Border.hairline,
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.half,
+  },
+  pillText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

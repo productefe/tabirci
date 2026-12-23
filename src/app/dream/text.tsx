@@ -1,5 +1,5 @@
-import { useNavigation, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { usePreventRemove, useRouter } from 'expo-router';
+import { useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -19,35 +19,23 @@ import { setDreamDraft } from '@/lib/dream-draft';
 /** Yaz — text dream capture (/dream/text) */
 export default function TextDreamScreen() {
   const router = useRouter();
-  const navigation = useNavigation();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const textRef = useRef(text);
-  const allowLeaveRef = useRef(false);
+  const [allowLeave, setAllowLeave] = useState(false);
 
-  useEffect(() => {
-    textRef.current = text;
-  }, [text]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener('beforeRemove', (e) => {
-      if (allowLeaveRef.current) return;
-      if (textRef.current.trim().length === 0) return;
-      e.preventDefault();
-      Alert.alert('Yazıyı bırak', 'Kaydedilmemiş metin var. Çıkmak istediğine emin misin?', [
-        { text: 'Kal', style: 'cancel' },
-        {
-          text: 'Çık',
-          style: 'destructive',
-          onPress: () => {
-            allowLeaveRef.current = true;
-            navigation.dispatch(e.data.action);
-          },
+  usePreventRemove(text.trim().length > 0 && !allowLeave, ({ repeat }) => {
+    Alert.alert('Yazıyı bırak', 'Kaydedilmemiş metin var. Çıkmak istediğine emin misin?', [
+      { text: 'Kal', style: 'cancel' },
+      {
+        text: 'Çık',
+        style: 'destructive',
+        onPress: () => {
+          setAllowLeave(true);
+          repeat();
         },
-      ]);
-    });
-    return unsub;
-  }, [navigation]);
+      },
+    ]);
+  });
 
   function handleContinue() {
     const trimmed = text.trim();
@@ -55,7 +43,7 @@ export default function TextDreamScreen() {
       setError('Biraz daha yaz — en az birkaç kelime.');
       return;
     }
-    allowLeaveRef.current = true;
+    setAllowLeave(true);
     setDreamDraft({
       inputType: 'text',
       transcript: trimmed,
@@ -91,6 +79,12 @@ export default function TextDreamScreen() {
             label="Devam"
             accessibilityLabel="Metni kaydet ve devam et"
             onPress={handleContinue}
+          />
+          <AppButton
+            label="Geri dön"
+            variant="secondary"
+            accessibilityLabel="Önceki ekrana dön"
+            onPress={() => router.back()}
           />
         </BottomActionBar>
       </KeyboardAvoidingView>

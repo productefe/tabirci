@@ -1,4 +1,4 @@
-import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from 'react-native';
+import { StyleSheet, Text, type TextProps, type TextStyle } from 'react-native';
 
 import { Fonts, Type, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -112,30 +112,24 @@ export function AppText({
   );
 }
 
-/** Back-compat alias used across existing screens */
-export const ThemedText = AppText;
-
 const styles = StyleSheet.create({
   brand: {
     ...Type.display,
-    fontFamily: Fonts.serif,
     letterSpacing: 0.2,
   } as TextStyle,
   editorial: {
     ...Type.title,
-    fontFamily: Fonts.serif,
-    fontWeight: '500',
+    fontFamily: Fonts.serifMedium,
   } as TextStyle,
   dreamTitle: {
     fontSize: 18,
     lineHeight: 24,
-    fontWeight: '600',
-    fontFamily: Fonts.serif,
+    fontFamily: Fonts.serifSemiBold,
   } as TextStyle,
   summary: {
     ...Type.body,
     fontFamily: Fonts.serif,
-    fontStyle: Platform.OS === 'ios' ? 'italic' : 'normal',
+    fontStyle: 'italic',
   } as TextStyle,
   title: Type.title as TextStyle,
   subtitle: Type.subtitle as TextStyle,
@@ -146,11 +140,11 @@ const styles = StyleSheet.create({
   meta: {
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '400',
+    fontFamily: Fonts.sans,
   },
   link: {
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: '600',
+    fontFamily: Fonts.sansSemiBold,
   },
 });

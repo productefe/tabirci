@@ -9,7 +9,7 @@ const DEFAULT_DISCLAIMER =
 export function Disclaimer({ text = DEFAULT_DISCLAIMER }: { text?: string }) {
   const theme = useTheme();
   return (
-    <AppText variant="caption" style={[styles.text, { color: theme.warning }]}>
+    <AppText variant="caption" style={[styles.text, { color: theme.mist }]}>
       {text}
     </AppText>
   );

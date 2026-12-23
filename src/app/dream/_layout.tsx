@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 
+import { Fonts } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Compact navigation chrome for dream capture / detail stacks */
@@ -18,7 +19,7 @@ export default function DreamLayout() {
         headerTintColor: theme.primary,
         headerTitleStyle: {
           color: theme.ink,
-          fontWeight: '600',
+          fontFamily: Fonts.sansSemiBold,
           fontSize: 17,
         },
         contentStyle: {
@@ -26,7 +27,7 @@ export default function DreamLayout() {
         },
       }}>
       <Stack.Screen name="text" options={{ title: 'Yazarak anlat' }} />
-      <Stack.Screen name="feeling" options={{ title: 'Sadece his' }} />
+      <Stack.Screen name="feeling" options={{ title: 'His ekle' }} />
       <Stack.Screen name="transcript" options={{ title: 'Transkript' }} />
       <Stack.Screen name="tags" options={{ title: 'Etiketle' }} />
       <Stack.Screen name="interpretation/[id]" options={{ title: 'Yorum' }} />

@@ -49,9 +49,6 @@ export function HeaderAction({
   );
 }
 
-/** Alias */
-export const SettingsButton = HeaderAction;
-
 const styles = StyleSheet.create({
   base: {
     width: MIN_TOUCH,

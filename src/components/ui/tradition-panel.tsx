@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
-import { ThresholdArchArtwork } from '@/components/motifs/threshold-arch';
 import { TraditionalLensMark } from '@/components/motifs/traditional-lens-mark';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
 import { Spacing } from '@/constants/theme';
@@ -66,7 +65,7 @@ export function TraditionPanel({
         styles.wrap,
         {
           borderColor: open ? theme.ink : theme.border,
-          borderWidth: open ? 1.5 : StyleSheet.hairlineWidth,
+          borderWidth: 1,
           backgroundColor: open ? theme.surfaceElevated : 'transparent',
         },
       ]}>
@@ -113,9 +112,6 @@ export function TraditionPanel({
           </AppText>
           {loading ? (
             <View style={styles.loadingBlock} accessibilityLabel="Analiz hazırlanıyor">
-              <View style={styles.loadingArt} accessibilityElementsHidden>
-                <ThresholdArchArtwork size={64} tone="plum" opacity={0.85} />
-              </View>
               <View style={[styles.placeholder, { backgroundColor: theme.surface }]} />
               <View
                 style={[

@@ -1,18 +1,21 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { WatercolorWash } from '@/components/watercolor-wash';
 import { AppText } from '@/components/ui/app-text';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
-import { Radius } from '@/constants/theme';
+import { Border, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type CalendarDayMarker = {
-  hasDream?: boolean;
-  isNightmare?: boolean;
-  isFeelingOnly?: boolean;
-  multiple?: boolean;
+  /** Wash colour from the day's dominant emotion */
+  washColor: string;
+  isNightmare: boolean;
+  isFeelingOnly: boolean;
+  count: number;
 };
 
 type CalendarDayCellProps = {
+  dateKey: string;
   day: number;
   size: number;
   isToday?: boolean;
@@ -22,21 +25,21 @@ type CalendarDayCellProps = {
   onPress?: () => void;
 };
 
+const WASH_OPACITY = 0.22;
+
 function markerSummary(marker?: CalendarDayMarker | null): string {
-  if (!marker?.hasDream) return 'kayıt yok';
+  if (!marker) return 'kayıt yok';
   const parts: string[] = [];
   if (marker.isNightmare) parts.push('kâbus');
   else if (marker.isFeelingOnly) parts.push('sadece his');
   else parts.push('rüya');
-  if (marker.multiple) parts.push('birden fazla kayıt');
+  if (marker.count > 1) parts.push(`${marker.count} kayıt`);
   return parts.join(', ');
 }
 
-/**
- * Calendar day — selection/today via border + fill; category via shape + color
- * (color is never the only signal). Static chrome while Reanimated is stubbed.
- */
+/** Number-only day; today = thin ring, selected = filled disc, entries = watercolor wash. */
 export function CalendarDayCell({
+  dateKey,
   day,
   size,
   isToday,
@@ -47,67 +50,47 @@ export function CalendarDayCell({
 }: CalendarDayCellProps) {
   const theme = useTheme();
   const isDisabled = Boolean(disabled);
-  const idleBg = isToday ? theme.surface : 'transparent';
-  const idleBorder = isToday ? theme.primary : theme.border;
+  const height = Math.max(size, MIN_TOUCH - 4);
+  const disc = Math.min(size, height) * 0.74;
+  const wash = Math.min(size, height) * 0.98;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Gün ${day}, ${markerSummary(marker)}${isToday ? ', bugün' : ''}`}
-      accessibilityState={{
-        disabled: isDisabled,
-        selected: Boolean(selected),
-      }}
+      accessibilityState={{ disabled: isDisabled, selected: Boolean(selected) }}
       disabled={isDisabled}
       hitSlop={HIT_SLOP}
       onPress={onPress}
       style={({ pressed }) => [
-        {
-          width: size,
-          height: Math.max(size, MIN_TOUCH - 8),
-          opacity: isDisabled ? 0.32 : pressed ? 0.72 : 1,
-        },
+        styles.cell,
+        { width: size, height, opacity: isDisabled ? 0.32 : pressed ? 0.72 : 1 },
       ]}>
+      {marker ? (
+        <View style={styles.center} accessibilityElementsHidden>
+          <WatercolorWash
+            size={wash}
+            color={marker.washColor}
+            seed={dateKey}
+            opacity={WASH_OPACITY}
+          />
+        </View>
+      ) : null}
       <View
         style={[
-          styles.cell,
+          styles.disc,
           {
-            backgroundColor: selected ? theme.accentMuted : idleBg,
-            borderColor: selected ? theme.ink : idleBorder,
-            borderWidth: selected || isToday ? 1.5 : StyleSheet.hairlineWidth,
+            width: disc,
+            height: disc,
+            backgroundColor: selected ? theme.primary : 'transparent',
+            borderColor: selected || isToday ? theme.primary : 'transparent',
           },
         ]}>
         <AppText
           variant="label"
-          style={{
-            color: theme.ink,
-            fontWeight: selected || isToday ? '700' : '500',
-          }}>
+          style={{ color: selected ? theme.accentContrast : theme.ink }}>
           {day}
         </AppText>
-        {marker?.hasDream ? (
-          <View style={styles.marks} accessibilityElementsHidden>
-            {marker.isNightmare ? (
-              <View
-                style={[
-                  styles.diamond,
-                  { backgroundColor: theme.danger, borderColor: theme.danger },
-                ]}
-              />
-            ) : marker.isFeelingOnly ? (
-              <View style={[styles.ring, { borderColor: theme.warning }]} />
-            ) : (
-              <View style={[styles.dot, { backgroundColor: theme.secondary }]} />
-            )}
-            {marker.multiple ? (
-              <AppText variant="meta" tone="mist" style={styles.multi}>
-                ··
-              </AppText>
-            ) : null}
-          </View>
-        ) : (
-          <View style={styles.marksPlaceholder} />
-        )}
       </View>
     </Pressable>
   );
@@ -115,43 +98,22 @@ export function CalendarDayCell({
 
 const styles = StyleSheet.create({
   cell: {
-    flex: 1,
-    borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
   },
-  marks: {
-    flexDirection: 'row',
+  center: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    minHeight: 8,
   },
-  marksPlaceholder: {
-    height: 8,
-  },
-  dot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  ring: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    borderWidth: 1.5,
-    backgroundColor: 'transparent',
-  },
-  diamond: {
-    width: 5,
-    height: 5,
-    borderRadius: 1,
-    transform: [{ rotate: '45deg' }],
-  },
-  multi: {
-    fontSize: 9,
-    lineHeight: 10,
-    marginLeft: 1,
+  disc: {
+    borderRadius: Radius.full,
+    borderWidth: Border.hairline,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

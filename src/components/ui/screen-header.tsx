@@ -6,7 +6,7 @@ import { Spacing } from '@/constants/theme';
 
 type ScreenHeaderProps = {
   /** editorial = content-first; compact = navigation / month chrome */
-  variant: 'editorial' | 'compact';
+  variant?: 'editorial' | 'compact';
   /** Serif brand line — editorial only */
   brand?: string;
   title: string;
@@ -18,11 +18,10 @@ type ScreenHeaderProps = {
 };
 
 /**
- * Shared tab/shell header.
- * Settings actions go in `right` via HeaderAction — never a floating FAB.
+ * Shared tab/shell header. Lora title + optional right slot.
  */
 export function ScreenHeader({
-  variant,
+  variant = 'editorial',
   brand,
   title,
   subtitle,

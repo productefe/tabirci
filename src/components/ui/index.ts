@@ -4,15 +4,15 @@
  */
 
 export { Screen } from '@/components/ui/screen';
-export { AppText, ThemedText, type AppTextProps, type AppTextVariant } from '@/components/ui/app-text';
+export { AppText, AppText as Text, type AppTextProps, type AppTextVariant } from '@/components/ui/app-text';
 export { AppButton, Button, type AppButtonProps } from '@/components/ui/app-button';
 export { IconButton } from '@/components/ui/icon-button';
-export { HeaderAction, SettingsButton } from '@/components/ui/header-action';
-export { Surface, type SurfaceVariant } from '@/components/ui/surface';
+export { HeaderAction } from '@/components/ui/header-action';
+export { Surface, Card, type SurfaceVariant } from '@/components/ui/surface';
 export { TextField, TextArea } from '@/components/ui/text-field';
-export { Chip, SegmentedControl } from '@/components/ui/chip';
+export { Chip, Pill, SegmentedControl } from '@/components/ui/chip';
 export { SymbolChip, EmotionChip } from '@/components/ui/symbol-chip';
-export { SectionHeader, EditorialHeader } from '@/components/ui/section-header';
+export { SectionHeader } from '@/components/ui/section-header';
 export { ScreenHeader } from '@/components/ui/screen-header';
 export { ListRow, type ListRowProps } from '@/components/ui/list-row';
 export { DreamListItem, type DreamListItemProps } from '@/components/ui/dream-list-item';

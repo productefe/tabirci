@@ -18,11 +18,11 @@ import { TracePortalArtwork } from '@/components/motifs/trace-portal';
 import { TraditionalLensMark } from '@/components/motifs/traditional-lens-mark';
 import { AppText } from '@/components/ui/app-text';
 import { Screen } from '@/components/ui/screen';
-import { Brand, Spacing } from '@/constants/theme';
+import { Colors, Spacing } from '@/constants/theme';
 
 const SIZES = [24, 48, 96, 160] as const;
 const TONES: MotifTone[] = ['plum', 'ink', 'gold'];
-const MIST = '#5C5668';
+const MIST = Colors.mist;
 
 type GalleryItem = {
   file: string;
@@ -119,11 +119,11 @@ function PortalScalePreview() {
           key={bg}
           style={[
             styles.portalBg,
-            { backgroundColor: bg === 'light' ? Brand.paper : '#14121A' },
+            { backgroundColor: bg === 'light' ? Colors.background : Colors.ink },
           ]}>
           <AppText
             variant="label"
-            style={{ color: bg === 'light' ? Brand.ink : '#EDE6DF' }}>
+            style={{ color: bg === 'light' ? Colors.ink : Colors.background }}>
             {bg} background
           </AppText>
           <View style={styles.portalRow}>
@@ -132,11 +132,11 @@ function PortalScalePreview() {
                 <TracePortalArtwork
                   variant="static"
                   size={size}
-                  color={bg === 'light' ? Brand.plum : '#A890B0'}
+                  color={bg === 'light' ? Colors.primary : Colors.secondary}
                 />
                 <AppText
                   variant="caption"
-                  style={{ color: bg === 'light' ? MIST : '#A39AAB' }}>
+                  style={{ color: bg === 'light' ? MIST : Colors.secondary }}>
                   static {size}
                 </AppText>
               </View>
@@ -148,11 +148,11 @@ function PortalScalePreview() {
                 <TracePortalArtwork
                   variant="anim"
                   size={size}
-                  color={bg === 'light' ? Brand.plum : '#A890B0'}
+                  color={bg === 'light' ? Colors.primary : Colors.secondary}
                 />
                 <AppText
                   variant="caption"
-                  style={{ color: bg === 'light' ? MIST : '#A39AAB' }}>
+                  style={{ color: bg === 'light' ? MIST : Colors.secondary }}>
                   anim {size}
                 </AppText>
               </View>
@@ -198,10 +198,10 @@ export default function MotifGalleryScreen() {
                 <View style={styles.sizeRow}>
                   {SIZES.map((size) => (
                     <View key={`${item.file}-${tone}-${size}`} style={styles.sizeCell}>
-                      <View style={[styles.swatch, { backgroundColor: Brand.paper }]}>
+                      <View style={[styles.swatch, { backgroundColor: Colors.background }]}>
                         {item.render(size, tone)}
                       </View>
-                      <View style={[styles.swatch, { backgroundColor: '#14121A' }]}>
+                      <View style={[styles.swatch, { backgroundColor: Colors.ink }]}>
                         {item.render(size, tone)}
                       </View>
                       <AppText variant="caption" tone="mist">
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingBottom: Spacing.four,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Brand.plumSoft,
+    borderBottomColor: Colors.border,
   },
   toneBlock: {
     gap: Spacing.two,

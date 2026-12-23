@@ -18,7 +18,6 @@ import {
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { Icon } from '@/components/ui/icon';
-import { Surface } from '@/components/ui/surface';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -38,7 +37,20 @@ export type VoiceCaptureStatus =
 type VoiceCaptureProps = {
   /** Dedicated Anlat screen vs compact Bugün embed */
   variant?: 'screen' | 'embedded';
+  /** Normalised 0–1 input level while actively recording; null otherwise. */
+  onLevel?: (level: number | null) => void;
 };
+
+export const MIC_SIZE_EMBEDDED = 76;
+
+const RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
+const METERING_FLOOR_DB = -50;
+const METERING_UNKNOWN_LEVEL = 0.3;
+
+function normalizeMetering(db: number | undefined): number {
+  if (db === undefined || !Number.isFinite(db)) return METERING_UNKNOWN_LEVEL;
+  return Math.min(1, Math.max(0, (db - METERING_FLOOR_DB) / -METERING_FLOOR_DB));
+}
 
 function formatDuration(millis: number): string {
   const totalSeconds = Math.max(0, Math.floor(millis / 1000));
@@ -66,11 +78,11 @@ function statusAnnouncement(status: VoiceCaptureStatus, paused: boolean): string
  * Shared voice capture — same prepare / record / stop / upload / transcribe path
  * as the original /dream/record screen. No fabricated waveforms.
  */
-export function VoiceCapture({ variant = 'embedded' }: VoiceCaptureProps) {
+export function VoiceCapture({ variant = 'embedded', onLevel }: VoiceCaptureProps) {
   const router = useRouter();
   const theme = useTheme();
   const { user } = useAuth();
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder(RECORDING_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 200);
   const submittingRef = useRef(false);
 
@@ -264,157 +276,106 @@ export function VoiceCapture({ variant = 'embedded' }: VoiceCaptureProps) {
 
   const recording = recorderState.isRecording && !paused;
   const isScreen = variant === 'screen';
-  const statusLabel = statusAnnouncement(status, paused);
 
-  const idleHint =
-    'Dokunup anlat. Bitince metni düzenleyebilirsin.';
-  const hint =
+  useEffect(() => {
+    onLevel?.(recording ? normalizeMetering(recorderState.metering) : null);
+  }, [onLevel, recording, recorderState.metering]);
+
+  useEffect(() => () => onLevel?.(null), [onLevel]);
+  const blocked = status === 'permission_denied' || status === 'failed';
+  const statusMessage =
     status === 'permission_denied'
       ? 'Mikrofon izni gerekli. İzni açıp yeniden dene.'
       : status === 'processing'
-        ? 'Sesin yazıya çevriliyor. Bu ekranda kal.'
-        : status === 'recording'
-          ? 'Rüyanı rahatça anlat. Ses yalnızca senin hesabında işlenir.'
-          : idleHint;
-
-  const micLabel =
-    status === 'permission_denied'
-      ? 'İzin ver'
-      : !started
-        ? 'Başlat'
-        : paused
-          ? 'Devam'
-          : 'Duraklat';
+        ? 'Sesin yazıya çevriliyor'
+        : status === 'failed'
+          ? (error ?? 'Kayıt başarısız. Yeniden dene.')
+          : null;
 
   return (
-    <Surface
-      variant={isScreen ? 'plain' : 'emphasized'}
-      padded={!isScreen}
-      style={[styles.wrap, isScreen && styles.screenWrap]}>
-      <View style={styles.copy}>
-        <AppText variant="caption" tone="mist" style={styles.hint}>
-          {hint}
-        </AppText>
-      </View>
+    <View style={[styles.wrap, isScreen && styles.screenWrap]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          status === 'permission_denied'
+            ? 'Mikrofon iznini aç'
+            : !started
+              ? 'Sesle anlat'
+              : paused
+                ? 'Kaydı devam ettir'
+                : 'Kaydı duraklat'
+        }
+        accessibilityState={{ disabled: busy, busy, selected: recording }}
+        disabled={busy}
+        hitSlop={HIT_SLOP}
+        onPress={() => {
+          if (status === 'permission_denied') {
+            void retryPermission();
+          } else if (status === 'failed') {
+            setError(null);
+            void startRecording();
+          } else if (!started) {
+            void startRecording();
+          } else if (paused) {
+            resumeRecording();
+          } else {
+            pauseRecording();
+          }
+        }}
+        style={[
+          styles.micButton,
+          !isScreen && styles.micButtonEmbedded,
+          {
+            backgroundColor: blocked
+              ? theme.dangerMuted
+              : recording
+                ? theme.primaryPressed
+                : theme.primary,
+            opacity: busy ? 0.55 : 1,
+          },
+        ]}>
+        <Icon
+          name="mic"
+          size={28}
+          color={blocked ? theme.danger : theme.accentContrast}
+        />
+      </Pressable>
 
-      {statusLabel ? (
-        <View
-          style={[
-            styles.statusBadge,
-            {
-              borderColor:
-                status === 'recording' && !paused
-                  ? theme.danger
-                  : status === 'processing'
-                    ? theme.primary
-                    : theme.border,
-              backgroundColor:
-                status === 'recording' && !paused
-                  ? theme.dangerMuted
-                  : status === 'processing'
-                    ? theme.accentMuted
-                    : theme.surface,
-            },
-          ]}
-          accessibilityLiveRegion="polite"
-          accessibilityRole="text">
-          {status === 'recording' && !paused ? (
-            <View style={[styles.recDot, { backgroundColor: theme.danger }]} />
-          ) : null}
-          <AppText
-            variant="label"
-            style={{
-              color:
-                status === 'recording' && !paused
-                  ? theme.danger
-                  : status === 'processing'
-                    ? theme.primary
-                    : theme.mist,
-            }}>
-            {statusLabel}
-          </AppText>
-        </View>
+      {started && !busy ? (
+        <AppText
+          variant="bodyBold"
+          style={styles.timer}
+          accessibilityLabel={`Süre ${formatDuration(recorderState.durationMillis)}`}>
+          {formatDuration(recorderState.durationMillis)}
+        </AppText>
       ) : null}
 
-      <AppText
-        variant="bodyBold"
-        style={styles.timer}
-        accessibilityLabel={`Süre ${formatDuration(recorderState.durationMillis)}`}>
-        {formatDuration(recorderState.durationMillis)}
-      </AppText>
+      {!started && !busy && !blocked ? (
+        <AppText variant="label" tone="primary">
+          Sesle anlat
+        </AppText>
+      ) : null}
 
-      <View style={styles.micStage}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              status === 'permission_denied'
-                ? 'Mikrofon iznini aç'
-                : !started
-                  ? 'Ses kaydını başlat'
-                  : paused
-                    ? 'Kaydı devam ettir'
-                    : 'Kaydı duraklat'
-            }
-            accessibilityState={{ disabled: busy, busy, selected: recording }}
-            disabled={busy}
-            hitSlop={HIT_SLOP}
-            onPress={() => {
-              if (status === 'permission_denied') {
-                void retryPermission();
-              } else if (!started) {
-                void startRecording();
-              } else if (paused) {
-                resumeRecording();
-              } else {
-                pauseRecording();
-              }
-            }}
-            style={[
-              styles.micButton,
-              {
-                backgroundColor:
-                  status === 'permission_denied' || status === 'failed'
-                    ? theme.dangerMuted
-                    : recording
-                      ? theme.primaryPressed
-                      : theme.primary,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: theme.border,
-                opacity: busy ? 0.55 : 1,
-              },
-            ]}>
-            <Icon
-              name="mic"
-              size={28}
-              color={
-                status === 'permission_denied' || status === 'failed'
-                  ? theme.danger
-                  : theme.accentContrast
-              }
-            />
-            <AppText
-              variant="label"
-              style={{
-                color:
-                  status === 'permission_denied' || status === 'failed'
-                    ? theme.danger
-                    : theme.accentContrast,
-              }}>
-              {micLabel}
-            </AppText>
-          </Pressable>
-      </View>
+      {statusMessage ? (
+        <AppText
+          variant="caption"
+          style={{ color: blocked ? theme.danger : theme.mist, textAlign: 'center' }}
+          accessibilityRole={blocked ? 'alert' : 'text'}
+          accessibilityLiveRegion="polite">
+          {statusMessage}
+        </AppText>
+      ) : null}
 
       {started && !busy ? (
         <View style={styles.actions}>
           <AppButton
-            label="Bitir ve yazıya çevir"
+            label="Bitir"
             variant="primary"
             accessibilityLabel="Kaydı bitir ve yazıya çevir"
             onPress={() => void finishRecording()}
           />
           <AppButton
-            label="İptal et"
+            label="İptal"
             variant="ghost"
             accessibilityLabel="Kaydı iptal et"
             onPress={confirmDiscard}
@@ -423,50 +384,34 @@ export function VoiceCapture({ variant = 'embedded' }: VoiceCaptureProps) {
       ) : null}
 
       {busy ? (
-        <View style={styles.processing} accessibilityLiveRegion="assertive">
-          <AppText variant="bodyBold" style={{ color: theme.primary, textAlign: 'center' }}>
-            Sesin yazıya çevriliyor
-          </AppText>
-          <AppButton label="İşleniyor…" loading disabled />
-        </View>
+        <AppButton label="İşleniyor…" loading disabled />
       ) : null}
 
-      {error ? (
-        <AppText
-          variant="caption"
-          style={{ color: theme.danger, textAlign: 'center' }}
-          accessibilityRole="alert">
-          {error}
-        </AppText>
-      ) : null}
-
-      {status === 'permission_denied' ? (
+      {blocked ? (
         <View style={styles.actions}>
           <AppButton
-            label="İzni yeniden dene"
+            label="Yeniden dene"
             variant="secondary"
-            onPress={() => void retryPermission()}
+            onPress={() => {
+              if (status === 'permission_denied') {
+                void retryPermission();
+                return;
+              }
+              setError(null);
+              void startRecording();
+            }}
           />
-          <AppButton
-            label="Ayarları aç"
-            variant="ghost"
-            accessibilityLabel="Sistem ayarlarını aç"
-            onPress={() => void Linking.openSettings()}
-          />
+          {status === 'permission_denied' ? (
+            <AppButton
+              label="Ayarları aç"
+              variant="ghost"
+              accessibilityLabel="Sistem ayarlarını aç"
+              onPress={() => void Linking.openSettings()}
+            />
+          ) : null}
         </View>
       ) : null}
-
-      {status === 'failed' ? (
-        <AppButton
-          label="Yeniden dene"
-          variant="secondary"
-          onPress={() => {
-            setError(null);
-            void startRecording();
-          }}
-        />
-      ) : null}
-    </Surface>
+    </View>
   );
 }
 
@@ -474,7 +419,7 @@ const styles = StyleSheet.create({
   wrap: {
     alignItems: 'center',
     gap: Spacing.two,
-    paddingVertical: Spacing.three,
+    paddingVertical: Spacing.two,
     width: '100%',
   },
   screenWrap: {
@@ -482,58 +427,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: Spacing.three,
   },
-  copy: {
-    width: '100%',
-    paddingHorizontal: Spacing.one,
-  },
-  hint: {
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one + 2,
-    borderRadius: Radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: MIN_TOUCH - 12,
-  },
-  recDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
   timer: {
     fontVariant: ['tabular-nums'],
     letterSpacing: 1,
-    marginTop: Spacing.half,
-  },
-  micStage: {
-    width: 140,
-    height: 140,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: Spacing.one,
   },
   micButton: {
-    width: 112,
-    height: 112,
+    width: 88,
+    height: 88,
     minWidth: MIN_TOUCH,
     minHeight: MIN_TOUCH,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.one,
+  },
+  micButtonEmbedded: {
+    width: MIC_SIZE_EMBEDDED,
+    height: MIC_SIZE_EMBEDDED,
   },
   actions: {
     width: '100%',
     gap: Spacing.two,
-  },
-  processing: {
-    width: '100%',
-    gap: Spacing.two,
-    alignItems: 'stretch',
   },
 });

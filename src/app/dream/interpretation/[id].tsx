@@ -1,10 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { DreamTraceArtwork } from '@/components/motifs/dream-trace';
-import { MotifAppear } from '@/components/motifs/motif-appear';
-import { ThresholdSealArtwork } from '@/components/motifs/threshold-seal';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { Disclaimer } from '@/components/ui/disclaimer';
@@ -95,7 +92,7 @@ export default function InterpretationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const theme = useTheme();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const sourcesY = useRef(0);
 
   const [dream, setDream] = useState<DreamRow | null>(null);
@@ -265,10 +262,6 @@ export default function InterpretationScreen() {
             <DreamNarrationBlock dream={dream} />
           </View>
 
-          <View style={styles.trace} accessibilityElementsHidden>
-            <DreamTraceArtwork width={168} tone="plum" opacity={0.85} />
-          </View>
-
           <View style={styles.section}>
             <SectionHeader title="Analiz durumu" />
             <AppText variant="meta" tone="mist">
@@ -300,16 +293,7 @@ export default function InterpretationScreen() {
 
           {summarySource ? (
             <View style={styles.section}>
-              <View style={styles.summaryHead}>
-                {!TRADITIONAL_LENSES.has(activeLens) ? (
-                  <MotifAppear>
-                    <ThresholdSealArtwork size={28} tone="plum" />
-                  </MotifAppear>
-                ) : null}
-                <View style={styles.summaryHeadCopy}>
-                  <SectionHeader title="Özet" subtitle="Seçili veya hazır yorumdan" />
-                </View>
-              </View>
+              <SectionHeader title="Özet" subtitle="Seçili veya hazır yorumdan" />
               <AppText variant="summary" style={styles.summary}>
                 {editorialSummary(summarySource)}
               </AppText>
@@ -491,7 +475,6 @@ const styles = StyleSheet.create({
   },
   narration: {
     lineHeight: 26,
-    fontSize: 17,
   },
   section: {
     gap: Spacing.three,
@@ -512,7 +495,6 @@ const styles = StyleSheet.create({
   },
   summary: {
     lineHeight: 28,
-    fontSize: 18,
   },
   lensRow: {
     flexDirection: 'row',

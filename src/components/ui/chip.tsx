@@ -1,8 +1,8 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
-import { Radius, Spacing } from '@/constants/theme';
+import { Border, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type ChipProps = {
@@ -11,6 +11,7 @@ type ChipProps = {
   disabled?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
+  gold?: boolean;
 };
 
 export function Chip({
@@ -19,35 +20,58 @@ export function Chip({
   disabled,
   onPress,
   accessibilityLabel,
+  gold,
 }: ChipProps) {
   const theme = useTheme();
   const isDisabled = Boolean(disabled);
+  const borderColor = gold ? theme.gold : selected ? theme.primary : theme.border;
+  const textColor = gold ? theme.gold : selected ? theme.primary : theme.ink;
+
+  const content = (
+    <AppText variant="label" style={{ color: textColor }}>
+      {label}
+    </AppText>
+  );
+
+  if (!onPress) {
+    return (
+      <View
+        accessibilityLabel={accessibilityLabel ?? label}
+        style={[
+          styles.chip,
+          {
+            backgroundColor: selected ? theme.accentMuted : theme.card,
+            borderColor,
+          },
+        ]}>
+        {content}
+      </View>
+    );
+  }
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: isDisabled, selected: Boolean(selected) }}
-      disabled={isDisabled || !onPress}
+      disabled={isDisabled}
       hitSlop={HIT_SLOP}
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
         {
           minHeight: MIN_TOUCH - 8,
-          backgroundColor: selected ? theme.accentMuted : 'transparent',
-          borderColor: selected ? theme.primary : theme.border,
+          backgroundColor: selected ? theme.accentMuted : theme.card,
+          borderColor,
           opacity: isDisabled ? 0.4 : pressed ? 0.8 : 1,
         },
       ]}>
-      <AppText
-        variant="label"
-        style={{ color: selected ? theme.primary : theme.ink, textTransform: 'capitalize' }}>
-        {label}
-      </AppText>
+      {content}
     </Pressable>
   );
 }
+
+export const Pill = Chip;
 
 type SegmentProps<T extends string> = {
   options: { value: T; label: string }[];
@@ -68,7 +92,7 @@ export function SegmentedControl<T extends string>({
       accessibilityRole="tablist"
       style={[
         styles.segment,
-        { backgroundColor: theme.surface, borderColor: theme.border },
+        { backgroundColor: theme.background, borderColor: theme.border },
         disabled && { opacity: 0.45 },
       ]}>
       {options.map((opt) => {
@@ -83,7 +107,7 @@ export function SegmentedControl<T extends string>({
             onPress={() => onChange(opt.value)}
             style={({ pressed }) => [
               styles.segmentItem,
-              selected && { backgroundColor: theme.surfaceElevated },
+              selected && { backgroundColor: theme.card },
               pressed && !disabled && { opacity: 0.85 },
             ]}>
             <AppText variant="label" style={{ color: selected ? theme.ink : theme.mist }}>
@@ -98,7 +122,7 @@ export function SegmentedControl<T extends string>({
 
 const styles = StyleSheet.create({
   chip: {
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: Border.hairline,
     borderRadius: Radius.full,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
@@ -107,7 +131,7 @@ const styles = StyleSheet.create({
   segment: {
     flexDirection: 'row',
     borderRadius: Radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: Border.hairline,
     padding: Spacing.half,
     gap: Spacing.half,
     minHeight: MIN_TOUCH,

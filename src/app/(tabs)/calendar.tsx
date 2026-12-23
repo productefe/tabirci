@@ -1,30 +1,38 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { ThresholdArchArtwork } from '@/components/motifs/threshold-arch';
+import { WatercolorWash } from '@/components/watercolor-wash';
 import { AppText } from '@/components/ui/app-text';
 import {
   CalendarDayCell,
   type CalendarDayMarker,
 } from '@/components/ui/calendar-day-cell';
 import { DreamListItem } from '@/components/ui/dream-list-item';
-import { HeaderAction } from '@/components/ui/header-action';
-import { IconButton } from '@/components/ui/icon-button';
+import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
-import { ScreenHeader } from '@/components/ui/screen-header';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
+import {
+  Border,
+  EmotionWash,
+  MaxContentWidth,
+  Spacing,
+  Type,
+  emotionWashColor,
+} from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { dreamEmotionLabel, dreamPreview, dreamTitle } from '@/lib/dream-display';
 import { fetchDreamsForMonth, type DreamRow } from '@/lib/dreams';
 
 const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const CELL_GAP = 4;
 
 function monthLabel(year: number, monthIndex: number): string {
-  return new Date(year, monthIndex, 1).toLocaleDateString('tr-TR', {
+  const label = new Date(year, monthIndex, 1).toLocaleDateString('tr-TR', {
     month: 'long',
     year: 'numeric',
   });
+  return label.charAt(0).toLocaleUpperCase('tr-TR') + label.slice(1);
 }
 
 function dayKey(year: number, monthIndex: number, day: number): string {
@@ -44,42 +52,21 @@ function formatSelectedLabel(dateKey: string): string {
   });
 }
 
-function formatListDate(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('tr-TR', {
-    day: 'numeric',
-    month: 'short',
-  });
-}
-
-function calendarPreview(dream: DreamRow): string | null {
-  if (dream.input_type === 'feeling_only') return null;
-  const text = (dream.edited_transcript ?? dream.transcript)?.trim();
-  if (!text) return null;
-  return text.length > 72 ? `${text.slice(0, 72).trim()}…` : text;
-}
-
-function calendarTitle(dream: DreamRow): string {
-  if (dream.input_type === 'feeling_only') {
-    if (dream.main_emotion) {
-      const e = dream.main_emotion;
-      return `${e.charAt(0).toLocaleUpperCase('tr-TR')}${e.slice(1)}`;
-    }
-    return 'His kaydı';
+function dominantEmotion(dreams: DreamRow[]): string | null {
+  const counts = new Map<string, number>();
+  for (const dream of dreams) {
+    if (!dream.main_emotion) continue;
+    counts.set(dream.main_emotion, (counts.get(dream.main_emotion) ?? 0) + 1);
   }
-  const title = dream.title?.trim();
-  if (title && title !== 'Rüya kaydı' && title !== 'Rüya') return title;
-  return 'Rüya';
-}
-
-function entryMeta(dream: DreamRow): string {
-  const parts: string[] = [];
-  if (dream.input_type === 'feeling_only') parts.push('Sadece his');
-  else if (dream.input_type === 'voice') parts.push('Ses');
-  else parts.push('Yazı');
-  if (dream.main_emotion) parts.push(dream.main_emotion);
-  if (dream.is_nightmare) parts.push('kâbus');
-  return parts.join(' · ');
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [emotion, count] of counts) {
+    if (count > bestCount) {
+      best = emotion;
+      bestCount = count;
+    }
+  }
+  return best;
 }
 
 function openDream(router: ReturnType<typeof useRouter>, dream: DreamRow) {
@@ -88,6 +75,30 @@ function openDream(router: ReturnType<typeof useRouter>, dream: DreamRow) {
   } else {
     router.push(`/dream/interpretation/${dream.id}`);
   }
+}
+
+function MonthArrow({
+  direction,
+  onPress,
+}: {
+  direction: 'left' | 'right';
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={direction === 'left' ? 'Önceki ay' : 'Sonraki ay'}
+      hitSlop={HIT_SLOP}
+      onPress={onPress}
+      style={({ pressed }) => [styles.arrow, { opacity: pressed ? 0.6 : 1 }]}>
+      <Icon
+        name={direction === 'left' ? 'chevronLeft' : 'chevronRight'}
+        size={16}
+        color={theme.mist}
+      />
+    </Pressable>
+  );
 }
 
 export default function CalendarScreen() {
@@ -113,22 +124,21 @@ export default function CalendarScreen() {
   );
 
   const markers = useMemo(() => {
-    const map = new Map<string, CalendarDayMarker>();
+    const byDay = new Map<string, DreamRow[]>();
     for (const dream of dreams) {
-      const existing = map.get(dream.dream_date);
-      if (!existing) {
-        map.set(dream.dream_date, {
-          hasDream: true,
-          isNightmare: dream.is_nightmare,
-          isFeelingOnly: dream.input_type === 'feeling_only',
-          multiple: false,
-        });
-      } else {
-        existing.multiple = true;
-        existing.isNightmare = existing.isNightmare || dream.is_nightmare;
-        existing.isFeelingOnly =
-          Boolean(existing.isFeelingOnly) && dream.input_type === 'feeling_only';
-      }
+      const list = byDay.get(dream.dream_date);
+      if (list) list.push(dream);
+      else byDay.set(dream.dream_date, [dream]);
+    }
+    const map = new Map<string, CalendarDayMarker>();
+    for (const [key, list] of byDay) {
+      const isNightmare = list.some((d) => d.is_nightmare);
+      map.set(key, {
+        washColor: emotionWashColor(dominantEmotion(list), isNightmare),
+        isNightmare,
+        isFeelingOnly: list.every((d) => d.input_type === 'feeling_only'),
+        count: list.length,
+      });
     }
     return map;
   }, [dreams]);
@@ -163,7 +173,6 @@ export default function CalendarScreen() {
     setSelectedKey(null);
   }
 
-
   return (
     <Screen
       scroll
@@ -172,41 +181,15 @@ export default function CalendarScreen() {
       contentStyle={{
         alignItems: 'center',
       }}>
-      <View style={styles.topBar}>
-        <AppText variant="label" tone="mist">
-          Takvim
-        </AppText>
-        <HeaderAction
-          accessibilityLabel="Ayarlar"
-          onPress={() => router.push('/profile')}
-        />
+      <View style={[styles.monthRow, { width: gridWidth }]} accessibilityRole="header">
+        <MonthArrow direction="left" onPress={() => shiftMonth(-1)} />
+        <Text style={[Type.monthHeading, { color: theme.ink }]}>
+          {monthLabel(year, monthIndex)}
+        </Text>
+        <MonthArrow direction="right" onPress={() => shiftMonth(1)} />
       </View>
 
-      <ScreenHeader
-        variant="compact"
-        align="center"
-        title={monthLabel(year, monthIndex)}
-        left={
-          <IconButton
-            icon="chevronLeft"
-            accessibilityLabel="Önceki ay"
-            tinted={false}
-            onPress={() => shiftMonth(-1)}
-          />
-        }
-        right={
-          <IconButton
-            icon="chevronRight"
-            accessibilityLabel="Sonraki ay"
-            tinted={false}
-            onPress={() => shiftMonth(1)}
-          />
-        }
-      />
-
-      <View
-        style={[styles.weekRow, { width: gridWidth }]}
-        accessibilityRole="header">
+      <View style={[styles.weekRow, { width: gridWidth }]} accessibilityRole="header">
         {WEEKDAYS.map((d) => (
           <View key={d} style={{ width: cellSize, alignItems: 'center' }}>
             <AppText variant="meta" tone="mist">
@@ -216,50 +199,43 @@ export default function CalendarScreen() {
         ))}
       </View>
 
-      <View style={[styles.gridShell, { width: gridWidth, minHeight: cellSize * 6 + CELL_GAP * 5 }]}>
-        <View
-          key={`${year}-${monthIndex}`}
-          style={[styles.grid, { width: gridWidth, gap: CELL_GAP }]}
-          accessibilityLabel={`${monthLabel(year, monthIndex)} takvimi`}>
-          {cells.map((cell) => {
-            if (cell.day === null) {
-              return (
-                <View
-                  key={cell.key}
-                  style={{ width: cellSize, height: Math.max(cellSize, 40) }}
-                />
-              );
-            }
+      <View
+        key={`${year}-${monthIndex}`}
+        style={[styles.grid, { width: gridWidth, columnGap: CELL_GAP }]}
+        accessibilityLabel={`${monthLabel(year, monthIndex)} takvimi`}>
+        {cells.map((cell) => {
+          if (cell.day === null) {
             return (
-              <CalendarDayCell
+              <View
                 key={cell.key}
-                day={cell.day}
-                size={cellSize}
-                isToday={cell.key === todayKey}
-                selected={cell.key === selectedKey}
-                marker={markers.get(cell.key)}
-                onPress={() => setSelectedKey(cell.key)}
+                style={{ width: cellSize, height: Math.max(cellSize, MIN_TOUCH - 4) }}
               />
             );
-          })}
-        </View>
+          }
+          return (
+            <CalendarDayCell
+              key={cell.key}
+              dateKey={cell.key}
+              day={cell.day}
+              size={cellSize}
+              isToday={cell.key === todayKey}
+              selected={cell.key === selectedKey}
+              marker={markers.get(cell.key)}
+              onPress={() => setSelectedKey(cell.key)}
+            />
+          );
+        })}
       </View>
 
       <View
-        style={[styles.legend, { width: gridWidth, borderTopColor: theme.border }]}
+        style={[styles.legend, { width: gridWidth }]}
         accessibilityRole="summary"
-        accessibilityLabel="Gösterge: dolu nokta rüya, halka sadece his, baklava kâbus, iki nokta birden fazla kayıt">
-        <LegendItem shape="dot" label="Rüya" color={theme.secondary} />
-        <LegendItem shape="ring" label="Sadece his" color={theme.warning} />
-        <LegendItem shape="diamond" label="Kâbus" color={theme.danger} />
-        <LegendItem shape="multi" label="Birden fazla" color={theme.mist} />
+        accessibilityLabel="Gösterge: renkli leke rüya, bordo leke kâbus">
+        <LegendItem label="Rüya" color={EmotionWash.fallback} seed="legend-dream" />
+        <LegendItem label="Kâbus" color={EmotionWash.nightmare} seed="legend-nightmare" />
       </View>
 
-      <View
-        style={[
-          styles.dayPanel,
-          { width: gridWidth, borderTopColor: theme.border },
-        ]}>
+      <View style={[styles.dayPanel, { width: gridWidth, borderTopColor: theme.border }]}>
         {selectedKey ? (
           <View key={selectedKey}>
             <AppText
@@ -271,9 +247,6 @@ export default function CalendarScreen() {
             </AppText>
             {selectedDreams.length === 0 ? (
               <View style={styles.empty} accessibilityRole="summary">
-                <View style={styles.emptyArt} accessibilityElementsHidden>
-                  <ThresholdArchArtwork size={72} tone="plum" opacity={0.9} />
-                </View>
                 <AppText variant="body" tone="mist">
                   Bu günde kayıt yok.
                 </AppText>
@@ -282,14 +255,14 @@ export default function CalendarScreen() {
                 </AppText>
               </View>
             ) : (
-              <View style={styles.list}>
+              <View>
                 {selectedDreams.map((dream) => (
                   <DreamListItem
                     key={dream.id}
-                    title={calendarTitle(dream)}
-                    date={formatListDate(dream.dream_date)}
-                    meta={entryMeta(dream)}
-                    preview={calendarPreview(dream)}
+                    title={dreamTitle(dream)}
+                    preview={dreamPreview(dream)}
+                    emotion={dream.input_type === 'feeling_only' ? null : dreamEmotionLabel(dream)}
+                    nightmare={dream.is_nightmare}
                     entryKind={dream.input_type === 'feeling_only' ? 'feeling' : 'dream'}
                     onPress={() => openDream(router, dream)}
                   />
@@ -309,28 +282,10 @@ export default function CalendarScreen() {
   );
 }
 
-function LegendItem({
-  shape,
-  label,
-  color,
-}: {
-  shape: 'dot' | 'ring' | 'diamond' | 'multi';
-  label: string;
-  color: string;
-}) {
+function LegendItem({ label, color, seed }: { label: string; color: string; seed: string }) {
   return (
     <View style={styles.legendItem} accessible accessibilityLabel={label}>
-      {shape === 'dot' ? (
-        <View style={[styles.legendDot, { backgroundColor: color }]} />
-      ) : shape === 'ring' ? (
-        <View style={[styles.legendRing, { borderColor: color }]} />
-      ) : shape === 'diamond' ? (
-        <View style={[styles.legendDiamond, { backgroundColor: color }]} />
-      ) : (
-        <AppText variant="meta" tone="mist" style={styles.legendMulti}>
-          ··
-        </AppText>
-      )}
+      <WatercolorWash size={14} color={color} seed={seed} opacity={0.6} />
       <AppText variant="meta" tone="mist">
         {label}
       </AppText>
@@ -339,12 +294,17 @@ function LegendItem({
 }
 
 const styles = StyleSheet.create({
-  topBar: {
-    width: '100%',
+  monthRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.one,
+    marginBottom: Spacing.three,
+  },
+  arrow: {
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   weekRow: {
     flexDirection: 'row',
@@ -354,51 +314,22 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-  },
-  gridShell: {
-    overflow: 'hidden',
     alignSelf: 'center',
   },
   legend: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.three,
-    marginTop: Spacing.three,
-    paddingTop: Spacing.three,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    alignSelf: 'stretch',
+    gap: Spacing.four,
+    marginTop: Spacing.one,
   },
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one + 2,
   },
-  legendDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  legendRing: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    backgroundColor: 'transparent',
-  },
-  legendDiamond: {
-    width: 6,
-    height: 6,
-    borderRadius: 1,
-    transform: [{ rotate: '45deg' }],
-  },
-  legendMulti: {
-    fontSize: 11,
-    lineHeight: 12,
-  },
   dayPanel: {
     marginTop: Spacing.three,
     paddingTop: Spacing.three,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: Border.hairline,
     gap: Spacing.two,
     alignSelf: 'stretch',
     minHeight: 96,
@@ -406,16 +337,9 @@ const styles = StyleSheet.create({
   dayTitle: {
     textTransform: 'capitalize',
   },
-  list: {
-    gap: 0,
-  },
   empty: {
     gap: Spacing.two,
     paddingVertical: Spacing.three,
     alignItems: 'flex-start',
-  },
-  emptyArt: {
-    alignSelf: 'center',
-    marginBottom: Spacing.one,
   },
 });

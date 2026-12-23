@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
-import { DreamTraceReveal } from '@/components/motifs/dream-trace-reveal';
+import { useEbruTransition } from '@/components/ebru-transition';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { LoadingState } from '@/components/ui/loading-state';
@@ -10,12 +10,10 @@ import { EmotionChip } from '@/components/ui/symbol-chip';
 import { Screen } from '@/components/ui/screen';
 import { SectionHeader } from '@/components/ui/section-header';
 import { EMOTIONS, type Emotion } from '@/constants/taxonomies';
-import { Motion } from '@/constants/motion';
 import { Radius, Spacing } from '@/constants/theme';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 import { clearDreamDraft, getDreamDraft, hydrateDreamDraft, type DreamDraft } from '@/lib/dream-draft';
-import { createDream, type DreamRow } from '@/lib/dreams';
+import { createDream } from '@/lib/dreams';
 import { hapticSuccess } from '@/lib/haptics';
 
 const INTENSITY_LABELS = ['Çok hafif', 'Hafif', 'Orta', 'Yoğun', 'Çok yoğun'] as const;
@@ -51,7 +49,7 @@ function ScalePicker({
                 {
                   backgroundColor: selected ? theme.ink : theme.surface,
                   borderColor: selected ? theme.ink : theme.border,
-                  borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+                  borderWidth: 1,
                 },
               ]}>
               <AppText
@@ -70,7 +68,7 @@ function ScalePicker({
 export default function TagsScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const reduced = useReducedMotion();
+  const ebru = useEbruTransition();
   const [draft, setDraft] = useState<DreamDraft | null>(() => getDreamDraft());
   const [hydrating, setHydrating] = useState(() => !getDreamDraft());
   const isFeelingOnly = draft?.inputType === 'feeling_only';
@@ -80,8 +78,6 @@ export default function TagsScreen() {
   const [isNightmare, setIsNightmare] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [savedDream, setSavedDream] = useState<DreamRow | null>(null);
-  const navigatedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,26 +95,8 @@ export default function TagsScreen() {
     };
   }, [router]);
 
-  const finishReveal = useCallback(() => {
-    if (!savedDream || navigatedRef.current) return;
-    navigatedRef.current = true;
-    if (savedDream.input_type === 'feeling_only') {
-      router.replace('/');
-      return;
-    }
-    router.replace(`/dream/interpretation/${savedDream.id}`);
-  }, [router, savedDream]);
-
-  useEffect(() => {
-    if (!savedDream || reduced) return;
-    const safety = setTimeout(() => {
-      finishReveal();
-    }, Motion.traceReveal + 300);
-    return () => clearTimeout(safety);
-  }, [finishReveal, reduced, savedDream]);
-
   async function handleSave() {
-    if (!draft || loading || savedDream) {
+    if (!draft || loading) {
       return;
     }
     if (!emotion) {
@@ -128,6 +106,7 @@ export default function TagsScreen() {
 
     setLoading(true);
     setError(null);
+    const covered = ebru.cover();
 
     const { data: dream, error: saveError } = await createDream({
       inputType: draft.inputType,
@@ -140,32 +119,19 @@ export default function TagsScreen() {
     });
 
     if (saveError || !dream) {
+      ebru.reveal();
       setLoading(false);
       setError(saveError?.message ?? 'Kayıt başarısız.');
       return;
     }
 
     clearDreamDraft();
-    setLoading(false);
     void hapticSuccess();
-    setSavedDream(dream);
-
-    if (reduced) {
-      if (dream.input_type === 'feeling_only') {
-        router.replace('/');
-      } else {
-        router.replace(`/dream/interpretation/${dream.id}`);
-      }
-    }
-  }
-
-  if (savedDream && !reduced) {
-    return (
-      <Screen edges={['bottom']} contentStyle={styles.success}>
-        <AppText variant="subtitle">Kaydedildi</AppText>
-        <DreamTraceReveal width={200} tone="gold" onFinished={finishReveal} />
-      </Screen>
+    await covered;
+    router.replace(
+      dream.input_type === 'feeling_only' ? '/' : `/dream/interpretation/${dream.id}`,
     );
+    ebru.reveal();
   }
 
   if (hydrating || !draft) {

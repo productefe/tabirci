@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 
-import { Radius, Spacing } from '@/constants/theme';
+import { Border, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type SurfaceVariant = 'plain' | 'bordered' | 'emphasized' | 'selected' | 'tint';
@@ -13,12 +13,9 @@ type SurfaceProps = PropsWithChildren<{
 }>;
 
 /**
- * Multiple surface treatments — not every section needs a beige card.
+ * White card, 1px border, no shadow.
  * plain: no container chrome
- * bordered: hairline border, transparent fill
- * emphasized: soft elevated fill + border
- * selected: accent-muted tint
- * tint: very light accent wash
+ * bordered / emphasized / selected / tint: card chrome
  */
 export function Surface({
   children,
@@ -35,18 +32,7 @@ export function Surface({
   }
 
   const bg =
-    variant === 'emphasized'
-      ? theme.surfaceElevated
-      : variant === 'selected'
-        ? theme.accentMuted
-        : variant === 'tint'
-          ? theme.accentMuted
-          : 'transparent';
-
-  const border =
-    variant === 'bordered' || variant === 'emphasized' || variant === 'selected'
-      ? theme.border
-      : 'transparent';
+    variant === 'selected' || variant === 'tint' ? theme.accentMuted : theme.card;
 
   return (
     <View
@@ -54,8 +40,8 @@ export function Surface({
         styles.base,
         {
           backgroundColor: bg,
-          borderColor: border,
-          borderWidth: variant === 'tint' ? 0 : StyleSheet.hairlineWidth,
+          borderColor: theme.border,
+          borderWidth: Border.hairline,
         },
         padded && styles.padded,
         style,
@@ -64,6 +50,8 @@ export function Surface({
     </View>
   );
 }
+
+export const Card = Surface;
 
 const styles = StyleSheet.create({
   base: {

@@ -5,6 +5,7 @@ import {
   ScrollView,
   SectionList,
   StyleSheet,
+  Text,
   View,
   type ListRenderItemInfo,
   type SectionListData,
@@ -21,10 +22,11 @@ import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
 import { EMOTIONS, type Emotion } from '@/constants/taxonomies';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Border, MaxContentWidth, Spacing, Type } from '@/constants/theme';
 import { useTabScreenBottomInset } from '@/hooks/use-tab-screen-bottom-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchArchiveDreams, filterArchiveDreams } from '@/lib/archive';
+import { capitalizeTr, dreamEmotionLabel, dreamPreview, dreamTitle } from '@/lib/dream-display';
 import type { DreamRow } from '@/lib/dreams';
 
 type ArchiveSection = {
@@ -45,54 +47,13 @@ function monthTitle(monthKey: string): string {
   });
 }
 
-function formatDisplayDate(date: string): string {
+function dateColumn(date: string): { day: string; month: string } {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('tr-TR', {
-    day: 'numeric',
-    month: 'short',
-  });
-}
-
-function inputTypeLabel(dream: DreamRow): string {
-  if (dream.input_type === 'feeling_only') return 'Sadece his';
-  if (dream.input_type === 'voice') return 'Ses';
-  return 'Yazı';
-}
-
-function entryTitle(dream: DreamRow): string {
-  if (dream.input_type === 'feeling_only') {
-    if (!dream.main_emotion) return 'His kaydı';
-    return `${dream.main_emotion.charAt(0).toLocaleUpperCase('tr-TR')}${dream.main_emotion.slice(1)}`;
-  }
-  const fromTitle = dream.title?.trim();
-  if (fromTitle && fromTitle !== 'Rüya kaydı' && fromTitle !== 'Rüya') {
-    return fromTitle;
-  }
-  const line = (dream.edited_transcript ?? dream.transcript)?.trim();
-  if (line) {
-    return line.length > 72 ? `${line.slice(0, 72).trim()}…` : line;
-  }
-  return 'Rüya';
-}
-
-function entryMeta(dream: DreamRow): string {
-  const parts = [inputTypeLabel(dream)];
-  if (dream.main_emotion) parts.push(dream.main_emotion);
-  if (dream.is_nightmare) parts.push('kâbus');
-  return parts.join(' · ');
-}
-
-function entryPreview(dream: DreamRow): string | null {
-  if (dream.input_type === 'feeling_only') return null;
-  const text = (dream.edited_transcript ?? dream.transcript)?.trim();
-  if (!text) return null;
-  const title = entryTitle(dream);
-  if (text === title) return null;
-  if (title.length > 0 && text.startsWith(title.replace(/…$/, ''))) {
-    const rest = text.slice(title.replace(/…$/, '').length).trim();
-    return rest ? rest.slice(0, 110) : null;
-  }
-  return text.slice(0, 90);
+  const month = new Date(y, m - 1, d)
+    .toLocaleDateString('tr-TR', { month: 'short' })
+    .replace('.', '')
+    .toLocaleUpperCase('tr-TR');
+  return { day: String(d), month };
 }
 
 function groupByMonth(dreams: DreamRow[]): ArchiveSection[] {
@@ -160,10 +121,11 @@ export default function ArchiveScreen() {
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<DreamRow>) => (
       <DreamListItem
-        title={entryTitle(item)}
-        date={formatDisplayDate(item.dream_date)}
-        meta={entryMeta(item)}
-        preview={entryPreview(item)}
+        title={dreamTitle(item)}
+        preview={dreamPreview(item)}
+        emotion={item.input_type === 'feeling_only' ? null : dreamEmotionLabel(item)}
+        nightmare={item.is_nightmare}
+        dateColumn={dateColumn(item.dream_date)}
         entryKind={item.input_type === 'feeling_only' ? 'feeling' : 'dream'}
         onPress={() => openDream(item)}
       />
@@ -174,12 +136,13 @@ export default function ArchiveScreen() {
   const renderSectionHeader = useCallback(
     ({ section }: { section: SectionListData<DreamRow, ArchiveSection> }) => (
       <View style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
-        <AppText variant="label" tone="mist" style={styles.sectionTitle}>
+        <Text style={[Type.sectionHeading, styles.sectionTitle, { color: theme.ink }]}>
           {section.title}
-        </AppText>
+        </Text>
+        <View style={[styles.sectionRule, { backgroundColor: theme.gold }]} />
       </View>
     ),
-    [theme.background],
+    [theme.background, theme.gold, theme.ink],
   );
 
   const keyExtractor = useCallback((item: DreamRow) => item.id, []);
@@ -213,10 +176,7 @@ export default function ArchiveScreen() {
       <View style={styles.chrome}>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
-            <AppText variant="brand">Arşiv</AppText>
-            <AppText variant="body" tone="mist">
-              Kronolojik rüya günlüğü
-            </AppText>
+            <AppText variant="title">Arşiv</AppText>
           </View>
           <View style={styles.headerActions}>
             <HeaderAction
@@ -229,10 +189,6 @@ export default function ArchiveScreen() {
                   return !open;
                 });
               }}
-            />
-            <HeaderAction
-              accessibilityLabel="Ayarlar"
-              onPress={() => router.push('/profile')}
             />
           </View>
         </View>
@@ -280,7 +236,7 @@ export default function ArchiveScreen() {
         {EMOTIONS.map((item) => (
           <Chip
             key={item}
-            label={item}
+            label={capitalizeTr(item)}
             selected={emotion === item}
             accessibilityLabel={`${item} filtresi`}
             onPress={() => setEmotion((current) => (current === item ? null : item))}
@@ -315,10 +271,8 @@ export default function ArchiveScreen() {
                 styles.activeChip,
                 { borderColor: theme.primary, backgroundColor: theme.accentMuted },
               ]}>
-              <AppText
-                variant="label"
-                style={{ color: theme.primary, textTransform: 'capitalize' }}>
-                {emotion} ×
+              <AppText variant="label" style={{ color: theme.primary }}>
+                {capitalizeTr(emotion)} ×
               </AppText>
             </Pressable>
           ) : null}
@@ -335,7 +289,7 @@ export default function ArchiveScreen() {
             renderItem={renderItem}
             renderSectionHeader={renderSectionHeader}
             stickySectionHeadersEnabled
-            ListEmptyComponent={listEmpty}
+            ListEmptyComponent={listEmpty ?? undefined}
             contentContainerStyle={[
               styles.listContent,
               { paddingBottom: tabBottomInset },
@@ -354,6 +308,7 @@ export default function ArchiveScreen() {
 }
 
 const GUTTER = Spacing.three; // 16px — single screen gutter for Archive
+const FILTER_EDGE = Spacing.three + Spacing.one;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -390,8 +345,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    paddingLeft: GUTTER,
-    paddingRight: GUTTER,
+    paddingLeft: FILTER_EDGE,
+    paddingRight: FILTER_EDGE,
     paddingVertical: Spacing.one,
   },
   nightmareChip: {
@@ -432,10 +387,18 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   sectionHeader: {
-    paddingTop: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingTop: Spacing.four,
     paddingBottom: Spacing.one,
   },
   sectionTitle: {
     textTransform: 'capitalize',
+  },
+  sectionRule: {
+    flex: 1,
+    height: Border.hairline,
+    opacity: 0.4,
   },
 });

@@ -1,4 +1,4 @@
-import { SymbolView } from 'expo-symbols';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 
 import { useTheme } from '@/hooks/use-theme';
 
@@ -8,13 +8,16 @@ export type AppIconName =
   | 'chevronRight'
   | 'mic'
   | 'moon'
+  | 'home'
   | 'calendar'
   | 'patterns'
   | 'archive'
   | 'profile'
   | 'settings'
   | 'search'
-  | 'check';
+  | 'check'
+  | 'pencil'
+  | 'heart';
 
 type IconProps = {
   name: AppIconName;
@@ -22,33 +25,25 @@ type IconProps = {
   color?: string;
 };
 
+const SYMBOLS: Record<AppIconName, SymbolViewProps['name']> = {
+  chevron: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  chevronLeft: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
+  chevronRight: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  mic: { ios: 'mic.fill', android: 'mic', web: 'mic' },
+  moon: { ios: 'moon.stars', android: 'nightlight', web: 'nightlight' },
+  home: { ios: 'house', android: 'home', web: 'home' },
+  calendar: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
+  patterns: { ios: 'chart.bar', android: 'insights', web: 'insights' },
+  archive: { ios: 'book', android: 'menu_book', web: 'menu_book' },
+  profile: { ios: 'person', android: 'person', web: 'person' },
+  settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
+  search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
+  check: { ios: 'checkmark', android: 'check', web: 'check' },
+  pencil: { ios: 'pencil', android: 'edit', web: 'edit' },
+  heart: { ios: 'heart', android: 'favorite', web: 'favorite' },
+};
+
 export function Icon({ name, size = 18, color }: IconProps) {
   const theme = useTheme();
-
-  const symbolName =
-    name === 'chevron'
-      ? ({ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' } as const)
-      : name === 'chevronLeft'
-        ? ({ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' } as const)
-        : name === 'chevronRight'
-          ? ({ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' } as const)
-          : name === 'mic'
-            ? ({ ios: 'mic.fill', android: 'mic', web: 'mic' } as const)
-            : name === 'moon'
-              ? ({ ios: 'moon.stars', android: 'nightlight', web: 'nightlight' } as const)
-              : name === 'calendar'
-                ? ({ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' } as const)
-                : name === 'patterns'
-                  ? ({ ios: 'chart.bar', android: 'insights', web: 'insights' } as const)
-                  : name === 'archive'
-                    ? ({ ios: 'tray.full', android: 'inventory_2', web: 'inventory_2' } as const)
-                    : name === 'settings'
-                      ? ({ ios: 'gearshape', android: 'settings', web: 'settings' } as const)
-                      : name === 'search'
-                        ? ({ ios: 'magnifyingglass', android: 'search', web: 'search' } as const)
-                        : name === 'profile'
-                          ? ({ ios: 'person.crop.circle', android: 'person', web: 'person' } as const)
-                          : ({ ios: 'checkmark', android: 'check', web: 'check' } as const);
-
-  return <SymbolView name={symbolName} size={size} tintColor={color ?? theme.ink} />;
+  return <SymbolView name={SYMBOLS[name]} size={size} tintColor={color ?? theme.ink} />;
 }

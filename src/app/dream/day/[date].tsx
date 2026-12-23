@@ -11,6 +11,7 @@ import { Screen } from '@/components/ui/screen';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { dreamEmotionLabel, dreamTitle } from '@/lib/dream-display';
 import { fetchDreamsForDate, type DreamRow } from '@/lib/dreams';
 import { fetchAnalysesForDream } from '@/lib/traditions';
 
@@ -22,12 +23,6 @@ function formatDisplayDate(date: string): string {
     month: 'long',
     year: 'numeric',
   });
-}
-
-function inputTypeLabel(dream: DreamRow): string {
-  if (dream.input_type === 'feeling_only') return 'Sadece his';
-  if (dream.input_type === 'voice') return 'Ses';
-  return 'Yazı';
 }
 
 function analysisLabel(has: boolean | undefined, feeling: boolean): string {
@@ -111,22 +106,10 @@ export default function DayDetailScreen() {
                 },
               ]}>
               <DreamListItem
-                title={
-                  feeling
-                    ? dream.main_emotion
-                      ? dream.main_emotion
-                      : 'His kaydı'
-                    : (dream.title ?? 'Rüya')
-                }
-                date={dream.dream_date}
-                meta={[
-                  inputTypeLabel(dream),
-                  dream.main_emotion,
-                  dream.is_nightmare ? 'kâbus' : null,
-                  analysisLabel(hasInterpretation[dream.id], feeling),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                title={dreamTitle(dream)}
+                emotion={feeling ? null : dreamEmotionLabel(dream)}
+                nightmare={dream.is_nightmare}
+                meta={analysisLabel(hasInterpretation[dream.id], feeling)}
                 entryKind={feeling ? 'feeling' : 'dream'}
                 onPress={() => setExpandedId(expanded ? null : dream.id)}
               />
@@ -191,6 +174,5 @@ const styles = StyleSheet.create({
   },
   body: {
     lineHeight: 26,
-    fontSize: 16,
   },
 });
