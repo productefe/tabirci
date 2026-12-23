@@ -11,10 +11,11 @@ import {
 
 import { AppText } from '@/components/ui/app-text';
 import { TraditionalLensMark } from '@/components/motifs/traditional-lens-mark';
+import { SourceLine } from '@/components/ui/source-line';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { MatchedTerm } from '@/lib/traditions';
+import type { AnalysisSource, MatchedTerm } from '@/lib/traditions';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -29,6 +30,7 @@ type TraditionPanelProps = {
   interpretation?: string | null;
   matchRationale?: string | null;
   matchedTerms?: MatchedTerm[];
+  sources?: AnalysisSource[] | null;
   ready?: boolean;
   disabled?: boolean;
   highlightedTerm?: string | null;
@@ -49,6 +51,7 @@ export function TraditionPanel({
   interpretation,
   matchRationale,
   matchedTerms,
+  sources,
   ready,
   disabled,
   highlightedTerm,
@@ -146,7 +149,7 @@ export function TraditionPanel({
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: sourcesOpen }}
-                accessibilityLabel="Kaynak ve metodoloji"
+                accessibilityLabel="Eşleşen semboller ve gerekçe"
                 hitSlop={HIT_SLOP}
                 onPress={() => {
                   LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -154,7 +157,7 @@ export function TraditionPanel({
                 }}
                 style={styles.sourcesHeader}>
                 <AppText variant="label" tone="mist">
-                  Kaynak ve metodoloji
+                  Eşleşen semboller ve gerekçe
                 </AppText>
                 <AppText variant="meta" tone="mist">
                   {sourcesOpen ? 'Gizle' : 'Göster'}
@@ -181,16 +184,18 @@ export function TraditionPanel({
                             ]}>
                             <AppText variant="bodyBold">{term.terim}</AppText>
                             <AppText variant="caption" tone="mist" style={styles.text}>
-                              Sözlük: {term.anlam}
+                              {term.hassas ? term.anlam : `Sözlük: ${term.anlam}`}
                             </AppText>
                             {term.anlayis ? (
                               <AppText variant="caption" tone="mist" style={styles.text}>
                                 Anlayış: {term.anlayis}
                               </AppText>
                             ) : null}
-                            <AppText variant="caption" tone="mist" style={styles.text}>
-                              AI gerekçe: {term.reason}
-                            </AppText>
+                            {term.reason ? (
+                              <AppText variant="caption" tone="mist" style={styles.text}>
+                                AI gerekçe: {term.reason}
+                              </AppText>
+                            ) : null}
                           </View>
                         );
                       })
@@ -203,6 +208,8 @@ export function TraditionPanel({
               ) : null}
             </View>
           ) : null}
+
+          {!loading && !error && interpretation ? <SourceLine sources={sources} /> : null}
         </View>
       ) : null}
     </View>

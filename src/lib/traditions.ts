@@ -7,6 +7,15 @@ export type MatchedTerm = {
   anlam: string;
   reason: string;
   anlayis?: string;
+  /** `anlam` is a fixed note instead of the dictionary meaning. */
+  hassas?: boolean;
+};
+
+export type AnalysisSource = {
+  sembol: string;
+  source_name: string;
+  source_ref: string | null;
+  source_type: 'klasik_metin' | 'akademik' | 'derleme' | 'cerceve';
 };
 
 export type DreamTraditionAnalysis = {
@@ -16,6 +25,8 @@ export type DreamTraditionAnalysis = {
   interpretation_text: string;
   match_rationale: string;
   matched_terms: MatchedTerm[];
+  /** Missing or null on analyses saved before sources were added. */
+  sources?: AnalysisSource[] | null;
   model_version: string | null;
   prompt_version: string | null;
   created_at: string;
@@ -33,12 +44,12 @@ export const TRADITIONS: Array<{
   },
   {
     id: 'mevlana',
-    title: 'Mevlana / Tasavvuf Geleneği',
+    title: 'Tasavvufi',
     creditLabel: '1 kredi',
   },
   {
     id: 'ibn_sina',
-    title: 'İbn-i Sina ve Modern Psikoloji',
+    title: 'Psikoloji',
     creditLabel: '1 kredi',
   },
   {

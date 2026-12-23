@@ -30,7 +30,7 @@ const TRADITIONAL_LENSES = new Set<TraditionId>(['turk_islam', 'mevlana']);
 
 const LENS_LABELS: Record<TraditionId, string> = {
   turk_islam: 'Geleneksel',
-  mevlana: 'Mevlânâ',
+  mevlana: 'Tasavvufi',
   ibn_sina: 'Psikoloji',
   uzak_dogu: 'Uzak Doğu',
 };
@@ -368,6 +368,7 @@ export default function InterpretationScreen() {
                 interpretation={activeAnalysis?.interpretation_text}
                 matchRationale={activeAnalysis?.match_rationale}
                 matchedTerms={activeAnalysis?.matched_terms}
+                sources={activeAnalysis?.sources}
                 ready={!!activeAnalysis}
                 highlightedTerm={highlightedTerm}
                 showTraditionalMark={

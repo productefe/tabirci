@@ -2,9 +2,19 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, jsonResponse } from "./_shared/cors.ts";
 import { completeJson, parseJsonObject } from "./_shared/llm.ts";
+import {
+  buildTerms,
+  type DreamSymbol,
+  formatRowsForPrompt,
+  type LexiconRow,
+  LOOKUP_FAILED_TEXT,
+  lookupLexicon,
+  parseDreamSymbols,
+  selectRows,
+} from "../_shared/lexicon.ts";
 
 const DAILY_INTERPRETATION_LIMIT = 10;
-const PROMPT_VERSION = "interpret-v1";
+const PROMPT_VERSION = "interpret-v2";
 const THEME_TAXONOMY = [
   "kovalanma",
   "düşme",
@@ -54,19 +64,6 @@ type Extraction = {
   nightmare?: boolean;
 };
 
-type SymbolRow = {
-  id: string;
-  symbol: string;
-  variant: string | null;
-  family: string | null;
-  contexts: string[] | null;
-  traditional_meaning: string | null;
-  polarity: string | null;
-  source_name: string | null;
-  source_reference: string | null;
-  psych_note: string | null;
-};
-
 function todayUtcDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -82,17 +79,22 @@ function cleanTitle(raw: unknown): string | null {
   return words.slice(0, 5).join(" ");
 }
 
-async function extractDreamData(transcript: string): Promise<{ extraction: Extraction; model: string }> {
+async function extractDreamData(transcript: string): Promise<{
+  extraction: Extraction;
+  lookupSymbols: DreamSymbol[];
+  model: string;
+}> {
   const { content, model } = await completeJson(
     [
       {
         role: "system",
         content: `Sen bir rüya veri çıkarıcısısın. Yalnızca geçerli JSON döndür.
 Alanlar: summary (string), title (3-5 kelimelik Türkçe başlık; tırnak ve nokta yok, rüyada olmayan öğe ekleme), emotions (dizi; yalnızca şu listeden: ${EMOTION_TAXONOMY.join(", ")}),
-symbols (dizi: {raw_text, normalized_symbol, context, confidence 0-1}),
+symbols (dizi: {raw_text, phrase, normalized_symbol, context, confidence 0-1}),
 themes (dizi; yalnızca şu listeden: ${THEME_TAXONOMY.join(", ")}),
 intensity (1-5 opsiyonel), nightmare (boolean opsiyonel).
-normalized_symbol kısa Türkçe kök sembol olsun (örn. su, deniz, ev, yılan).
+normalized_symbol kısa Türkçe kök sembol olsun; küçük harfli ve yalın (örn. su, deniz, ev, yılan; "INEK" → "inek").
+phrase sembolün küçük harfli ve yalın tam ifadesi olsun ("dişim döküldü" → phrase "diş dökülmesi", normalized_symbol "diş"); tek kelimelik sembolde normalized_symbol ile aynıdır.
 Kişi adlarını sembol sanma: "Deniz" özel isim olabilir; yalnızca açıkça deniz/su coğrafyasıysa deniz sembolü çıkar.
 Uydurma tema/duygu ekleme.`,
       },
@@ -105,96 +107,33 @@ Uydurma tema/duygu ekleme.`,
   );
 
   const extraction = parseJsonObject<Extraction>(content);
+  // `phrase` only feeds the lookup; it is dropped from `extraction` below.
+  const rawSymbols: unknown = extraction.symbols;
+  const lookupSymbols = parseDreamSymbols(
+    Array.isArray(rawSymbols)
+      ? rawSymbols.map((s) => ({ ifade: s?.phrase, kok: s?.normalized_symbol }))
+      : rawSymbols,
+  );
   extraction.emotions = (extraction.emotions ?? []).filter((e) =>
     EMOTION_TAXONOMY.includes(e)
   );
   extraction.themes = (extraction.themes ?? []).filter((t) =>
     THEME_TAXONOMY.includes(t)
   );
-  extraction.symbols = (extraction.symbols ?? []).map((s) => ({
+  extraction.symbols = extraction.symbols.map((s) => ({
     raw_text: String(s.raw_text ?? ""),
-    normalized_symbol: String(s.normalized_symbol ?? "").toLowerCase().trim(),
+    normalized_symbol: String(s.normalized_symbol ?? "").toLowerCase().replace(/\u0307/g, "").trim(),
     context: String(s.context ?? ""),
     confidence: Number(s.confidence ?? 0.5),
   })).filter((s) => s.normalized_symbol.length > 0);
 
-  return { extraction, model };
-}
-
-async function retrieveTraditionalSources(
-  admin: ReturnType<typeof createClient>,
-  symbols: ExtractedSymbol[],
-): Promise<SymbolRow[]> {
-  if (symbols.length === 0) return [];
-
-  const names = [...new Set(symbols.map((s) => s.normalized_symbol))];
-  const { data: bySymbol, error: symbolError } = await admin
-    .from("symbols")
-    .select(
-      "id, symbol, variant, family, contexts, traditional_meaning, polarity, source_name, source_reference, psych_note",
-    )
-    .in("symbol", names);
-
-  if (symbolError) {
-    throw new Error(symbolError.message);
-  }
-
-  const { data: byFamily, error: familyError } = await admin
-    .from("symbols")
-    .select(
-      "id, symbol, variant, family, contexts, traditional_meaning, polarity, source_name, source_reference, psych_note",
-    )
-    .in("family", names);
-
-  if (familyError) {
-    throw new Error(familyError.message);
-  }
-
-  const variantRows: SymbolRow[] = [];
-  for (const name of names) {
-    const { data, error } = await admin
-      .from("symbols")
-      .select(
-        "id, symbol, variant, family, contexts, traditional_meaning, polarity, source_name, source_reference, psych_note",
-      )
-      .ilike("variant", `%${name}%`)
-      .limit(10);
-    if (error) {
-      throw new Error(error.message);
-    }
-    variantRows.push(...((data as SymbolRow[]) ?? []));
-  }
-
-  const byId = new Map<string, SymbolRow>();
-  for (const row of [...(bySymbol as SymbolRow[] ?? []), ...(byFamily as SymbolRow[] ?? []), ...variantRows]) {
-    byId.set(row.id, row);
-  }
-  const rows = [...byId.values()];
-
-  const scored = rows.map((row) => {
-    let score = 0;
-    for (const s of symbols) {
-      if (row.symbol?.toLowerCase() === s.normalized_symbol) score += 3;
-      if (row.variant?.toLowerCase().includes(s.normalized_symbol)) score += 2;
-      if (row.family?.toLowerCase() === s.normalized_symbol) score += 1;
-      if (
-        s.context &&
-        row.contexts?.some((c) => s.context.includes(c) || c.includes(s.context))
-      ) {
-        score += 2;
-      }
-    }
-    return { row, score };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored.filter((s) => s.score > 0).slice(0, 12).map((s) => s.row);
+  return { extraction, lookupSymbols, model };
 }
 
 async function generateInterpretation(
   transcript: string,
   extraction: Extraction,
-  sources: SymbolRow[],
+  sources: LexiconRow[],
 ): Promise<{
   quick_summary: string;
   themes: string[];
@@ -205,12 +144,7 @@ async function generateInterpretation(
 }> {
   const sourceBlock = sources.length === 0
     ? "KAYNAK YOK: Geleneksel bölümde kesin anlam uydurma. Açıkça kaynak bulunamadığını söyle."
-    : sources
-      .map(
-        (s, i) =>
-          `[${i + 1}] sembol=${s.symbol}; varyant=${s.variant}; anlam=${s.traditional_meaning}; kaynak=${s.source_name}; ref=${s.source_reference}; polarite=${s.polarity}`,
-      )
-      .join("\n");
+    : formatRowsForPrompt(sources);
 
   const { content, model } = await completeJson(
     [
@@ -223,6 +157,8 @@ Kurallar:
 - Geleneksel bölümde YALNIZCA verilen kaynaklara dayan. Kaynaklarda olmayan anlam üretme.
 - Kaynak yoksa: "Bu semboller için sözlükte güvenilir geleneksel kayıt bulunamadı" de; uydurma.
 - Kaynaklar çelişiyorsa: "bazı kaynaklarda X, bazılarında Y" de.
+- Kaynak, kitap, yazar, ayet, hadis veya sayfa numarası yazma.
+- HASSAS işaretli satırlarda yumuşak ve ihtimalli dil kullan. Ölüm, hastalık, düşük, boşanma veya felaket kehaneti yapma.
 - Dil: "ilişkilendirilir / bazı kaynaklarda / sembolik olarak" — kesinlik yok.
 - Psikolojik bölüm: tanı koyma, "bilinçaltın kesin şunu söylüyor" deme; kısa, yargısız öz-farkındalık çerçevesi.
 - Tek bir reflection_question üret (Türkçe, nazik).
@@ -355,8 +291,20 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ interpretation: existing, reused: true });
     }
 
-    const { extraction, model: extractModel } = await extractDreamData(transcript);
-    const sources = await retrieveTraditionalSources(admin, extraction.symbols);
+    let extracted: Awaited<ReturnType<typeof extractDreamData>>;
+    try {
+      extracted = await extractDreamData(transcript);
+    } catch {
+      console.error("symbol extraction failed");
+      return jsonResponse({ error: LOOKUP_FAILED_TEXT }, 503);
+    }
+    const { extraction, lookupSymbols, model: extractModel } = extracted;
+
+    const lookup = await lookupLexicon(admin, buildTerms(lookupSymbols));
+    if (lookup.failed) {
+      return jsonResponse({ error: LOOKUP_FAILED_TEXT }, 503);
+    }
+    const { rows: sources } = selectRows(lookup.rows, lookupSymbols, "geleneksel");
     const interpretation = await generateInterpretation(transcript, extraction, sources);
 
     const title = cleanTitle(extraction.title);
@@ -378,15 +326,10 @@ Deno.serve(async (req: Request) => {
 
     const usedSymbolIds = sources.map((s) => s.id);
     for (const sym of extraction.symbols) {
-      const matched = sources.find(
-        (s) =>
-          s.symbol?.toLowerCase() === sym.normalized_symbol ||
-          s.variant?.toLowerCase().includes(sym.normalized_symbol) ||
-          s.family?.toLowerCase() === sym.normalized_symbol,
-      );
       await admin.from("dream_symbols").insert({
         dream_id: dreamId,
-        symbol_id: matched?.id ?? null,
+        // FK points at the old `symbols` table; lexicon ids do not belong here.
+        symbol_id: null,
         original_phrase: sym.raw_text,
         context: sym.context,
         confidence: sym.confidence,
