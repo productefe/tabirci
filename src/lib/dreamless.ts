@@ -2,7 +2,7 @@ import type { DatePager } from '@/lib/pattern-count';
 import { supabase } from '@/lib/supabase';
 
 /**
- * Nights marked "Bu gece rüya görmedim". They live outside `dreams` and never
+ * Nights marked "Dün gece rüya görmedim". They live outside `dreams` and never
  * reach dream counts, symbols, emotions, interpretations, quotas or credits.
  *
  * Every call names its user: a request that outlives a sign-out can then

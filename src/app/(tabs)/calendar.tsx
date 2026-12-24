@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { WatercolorWash } from '@/components/watercolor-wash';
+import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import {
   CalendarDayCell,
@@ -22,7 +23,7 @@ import {
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { dreamEmotionLabel, dreamPreview, dreamTitle } from '@/lib/dream-display';
-import { fetchDreamlessDates } from '@/lib/dreamless';
+import { fetchDreamlessDates, unmarkDreamless } from '@/lib/dreamless';
 import { fetchDreamsForMonth, type DreamRow } from '@/lib/dreams';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -115,6 +116,9 @@ export default function CalendarScreen() {
   const [dreamless, setDreamless] = useState<ReadonlySet<string>>(new Set());
   const todayKey = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
   const [selectedKey, setSelectedKey] = useState<string | null>(todayKey);
+  const [removing, setRemoving] = useState(false);
+  /** Night whose mark could not be removed. */
+  const [removeFailed, setRemoveFailed] = useState<string | null>(null);
 
   const gridWidth = Math.min(windowWidth - Spacing.four * 2, MaxContentWidth);
   const cellSize = (gridWidth - CELL_GAP * 6) / 7;
@@ -187,6 +191,19 @@ export default function CalendarScreen() {
   }, [dreams, selectedKey]);
 
   const selectedDreamless = selectedKey !== null && dreamless.has(selectedKey);
+
+  async function removeDreamless(date: string) {
+    if (!userId || removing) return;
+    setRemoving(true);
+    setRemoveFailed(null);
+    const removed = await unmarkDreamless(userId, date);
+    setRemoving(false);
+    if (!removed) {
+      setRemoveFailed(date);
+      return;
+    }
+    setDreamless((current) => new Set([...current].filter((key) => key !== date)));
+  }
 
   function shiftMonth(delta: number) {
     const next = new Date(year, monthIndex + delta, 1);
@@ -273,11 +290,25 @@ export default function CalendarScreen() {
                 <AppText variant="body" tone="mist">
                   {selectedDreamless ? 'Rüyasız bir gece.' : 'Bu günde kayıt yok.'}
                 </AppText>
-                {selectedDreamless ? null : (
+                {selectedDreamless ? (
+                  <AppButton
+                    label="Kaldır"
+                    variant="ghost"
+                    accessibilityLabel="Rüyasız gece işaretini kaldır"
+                    disabled={removing}
+                    style={styles.remove}
+                    onPress={() => void removeDreamless(selectedKey)}
+                  />
+                ) : (
                   <AppText variant="caption" tone="mist">
                     Rüya veya his eklediğinde burada görünür.
                   </AppText>
                 )}
+                {selectedDreamless && removeFailed === selectedKey ? (
+                  <AppText variant="meta" tone="danger" accessibilityRole="alert">
+                    Kaldırılamadı, yeniden dene.
+                  </AppText>
+                ) : null}
               </View>
             ) : (
               <View>
@@ -361,6 +392,10 @@ const styles = StyleSheet.create({
   },
   dayTitle: {
     textTransform: 'capitalize',
+  },
+  remove: {
+    paddingHorizontal: 0,
+    minWidth: MIN_TOUCH,
   },
   empty: {
     gap: Spacing.two,

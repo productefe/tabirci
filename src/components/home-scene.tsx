@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -10,17 +10,21 @@ import Animated, {
   withDelay,
   withRepeat,
   withTiming,
+  type AnimatedStyle,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Ellipse } from 'react-native-svg';
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
+import { PEARL, span } from '@/lib/capture';
 
 /** Pixel geometry of assets/images/home-scene.png. */
 export const SCENE_SOURCE = { width: 329, height: 323 } as const;
 /** Bottom edge of the lake, in source pixels. */
 export const LAKE_EDGE_Y = 285;
+/** Where the dreamless pearl meets the water, in source pixels. */
+export const PEARL_LANDING = { x: 112, y: 226 } as const;
 
 const BOAT = { x: 147, y: 202, width: 55, height: 20 } as const;
 const BOAT_CENTER = { x: 174, y: 213 } as const;
@@ -37,11 +41,17 @@ const RING = { width: 70, height: 14 } as const;
 const RING_COUNT = 3;
 const RING_PERIOD = 2400;
 
+const LANDING_RINGS = [0, 1, 2] as const;
+const LANDING_STAGGER = 70;
+
 type HomeSceneProps = {
   width: number;
-  /** 0–1 input level while recording; ignored when `active` is false. */
-  level: SharedValue<number>;
-  active: boolean;
+  /** 0–1 microphone level; the rings show this and nothing else. */
+  level?: SharedValue<number>;
+  /** True only while the microphone is recording. */
+  active?: boolean;
+  /** Milliseconds into the falling pearl's timeline; 0 at rest. */
+  pearl?: SharedValue<number>;
 };
 
 function Star({
@@ -98,46 +108,16 @@ function Star({
   );
 }
 
-function Ring({
-  index,
-  level,
-  active,
+function RingShape({
+  center,
   scale,
+  style,
 }: {
-  index: number;
-  level: SharedValue<number>;
-  active: boolean;
+  center: { x: number; y: number };
   scale: number;
+  style: StyleProp<AnimatedStyle<ViewStyle>>;
 }) {
   const theme = useTheme();
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    if (!active) {
-      cancelAnimation(progress);
-      progress.value = 0;
-      return;
-    }
-    progress.value = withDelay(
-      (RING_PERIOD / RING_COUNT) * index,
-      withRepeat(
-        withTiming(1, { duration: RING_PERIOD, easing: Easing.out(Easing.quad) }),
-        -1,
-        false,
-      ),
-    );
-    return () => cancelAnimation(progress);
-  }, [active, index, progress]);
-
-  const style = useAnimatedStyle(() => {
-    const p = progress.value;
-    const amp = active ? level.value : 0;
-    return {
-      opacity: active ? (1 - p) * (0.12 + 0.5 * amp) : 0,
-      transform: [{ scale: 0.6 + p * (0.8 + amp * 1.4) }],
-    };
-  });
-
   const w = RING.width * scale;
   const h = RING.height * scale;
 
@@ -149,8 +129,8 @@ function Ring({
         {
           width: w,
           height: h,
-          left: BOAT_CENTER.x * scale - w / 2,
-          top: BOAT_CENTER.y * scale - h / 2,
+          left: center.x * scale - w / 2,
+          top: center.y * scale - h / 2,
         },
         style,
       ]}>
@@ -169,11 +149,77 @@ function Ring({
   );
 }
 
+/** Voice ring: invisible in silence, still when nothing is being recorded. */
+function VoiceRing({
+  index,
+  level,
+  active,
+  scale,
+}: {
+  index: number;
+  level: SharedValue<number>;
+  active: boolean;
+  scale: number;
+}) {
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    if (!active) {
+      cancelAnimation(progress);
+      return;
+    }
+    progress.value = 0;
+    progress.value = withDelay(
+      (RING_PERIOD / RING_COUNT) * index,
+      withRepeat(
+        withTiming(1, { duration: RING_PERIOD, easing: Easing.out(Easing.quad) }),
+        -1,
+        false,
+      ),
+    );
+    return () => cancelAnimation(progress);
+  }, [active, index, progress]);
+
+  const style = useAnimatedStyle(() => {
+    const p = progress.value;
+    const amp = active ? level.value : 0;
+    return {
+      opacity: (1 - p) * Math.min(1, amp * 1.4),
+      transform: [{ scale: 0.6 + p * (0.8 + amp * 1.4) }],
+    };
+  });
+
+  return <RingShape center={BOAT_CENTER} scale={scale} style={style} />;
+}
+
+/** One of the rings that open where the pearl falls in. */
+function LandingRing({
+  index,
+  pearl,
+  scale,
+}: {
+  index: number;
+  pearl: SharedValue<number>;
+  scale: number;
+}) {
+  const from = PEARL.land + index * LANDING_STAGGER;
+  const to = PEARL.total - (LANDING_RINGS.length - 1 - index) * (LANDING_STAGGER / 2);
+  const style = useAnimatedStyle(() => {
+    const p = span(pearl.value, from, to);
+    return {
+      opacity: p > 0 ? (1 - p) * 0.95 : 0,
+      transform: [{ scale: 0.15 + p * (1.1 - index * 0.2) }],
+    };
+  });
+
+  return <RingShape center={PEARL_LANDING} scale={scale} style={style} />;
+}
+
 /**
  * Watercolor lake scene: uncropped, edges dissolved into the page,
  * with restrained ambient motion that stops under Reduce Motion.
  */
-export function HomeScene({ width, level, active }: HomeSceneProps) {
+export function HomeScene({ width, level, active = false, pearl }: HomeSceneProps) {
   const theme = useTheme();
   const reduced = useReducedMotion();
   const scale = width / SCENE_SOURCE.width;
@@ -211,9 +257,15 @@ export function HomeScene({ width, level, active }: HomeSceneProps) {
         contentFit="contain"
       />
 
-      {Array.from({ length: RING_COUNT }, (_, i) => (
-        <Ring key={i} index={i} level={level} active={active && !reduced} scale={scale} />
-      ))}
+      {level && !reduced
+        ? Array.from({ length: RING_COUNT }, (_, i) => (
+            <VoiceRing key={i} index={i} level={level} active={active} scale={scale} />
+          ))
+        : null}
+
+      {pearl && !reduced
+        ? LANDING_RINGS.map((i) => <LandingRing key={i} index={i} pearl={pearl} scale={scale} />)
+        : null}
 
       <Animated.View
         style={[

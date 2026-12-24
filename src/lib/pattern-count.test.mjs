@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  arcPoint,
+  BLOB_MIN_RADIUS,
+  blobPath,
+  coverRadius,
+  DROP,
+  formatDuration,
+  HOME_FIXED_HEIGHT,
+  homeSceneWidth,
+  inLastMinute,
+  MAX_RECORDING_SECONDS,
+  mixHex,
+  needsDiscardConfirm,
+  normalizeMetering,
+  PEARL,
+  reachedRecordingLimit,
+  span,
+} from './capture.ts';
+import {
   blobLayout,
   buildRecentPatterns,
   comparisonLine,
@@ -327,4 +345,90 @@ test('sayfalı sonuç, bütün kayıtlarla hesaplanan diziyle aynıdır', async 
     const { result } = await load(entries, dreamless, 1 + Math.floor(random() * 6));
     assert.deepEqual(result, nightString({ now: NOW, entryDates: entries, dreamlessDates: dreamless }));
   }
+});
+
+test('leaving asks only when there is something to lose', () => {
+  for (const status of ['recording', 'paused']) {
+    assert.equal(needsDiscardConfirm(status, 2), false);
+    assert.equal(needsDiscardConfirm(status, 3), true);
+  }
+  // Audio kept for a retry is always worth asking about.
+  assert.equal(needsDiscardConfirm('failed', 0), true);
+  assert.equal(needsDiscardConfirm('processing', 0), true);
+  for (const status of ['idle', 'starting', 'done']) {
+    assert.equal(needsDiscardConfirm(status, 60), false);
+  }
+});
+
+test('recording ends at 10 minutes and says so one minute earlier', () => {
+  assert.equal(MAX_RECORDING_SECONDS, 600);
+  assert.equal(reachedRecordingLimit(599_999), false);
+  assert.equal(reachedRecordingLimit(600_000), true);
+  for (const status of ['recording', 'paused']) {
+    assert.equal(inLastMinute(status, 539), false);
+    assert.equal(inLastMinute(status, 540), true);
+  }
+  for (const status of ['idle', 'starting', 'processing', 'failed', 'done']) {
+    assert.equal(inLastMinute(status, 600), false);
+  }
+});
+
+test('microphone level is silent when unknown', () => {
+  assert.equal(normalizeMetering(undefined), 0);
+  assert.equal(normalizeMetering(-Infinity), 0);
+  assert.equal(normalizeMetering(-160), 0);
+  assert.equal(normalizeMetering(-25), 0.5);
+  assert.equal(normalizeMetering(0), 1);
+  assert.equal(formatDuration(0), '00:00');
+  assert.equal(formatDuration(754), '12:34');
+});
+
+test('the drop covers the screen from any touch point', () => {
+  const screen = { width: 402, height: 874 };
+  for (const origin of [{ x: 0, y: 0 }, { x: 201, y: 560 }, { x: 402, y: 874 }, { x: 90, y: 760 }]) {
+    const r = coverRadius(origin, screen);
+    for (const [x, y] of [[0, 0], [402, 0], [0, 874], [402, 874]]) {
+      assert.ok(Math.hypot(x - origin.x, y - origin.y) <= r + 1e-9);
+    }
+  }
+  for (const seed of [0.6, 2.3, 4.1]) {
+    const numbers = blobPath(seed).match(/-?\d+\.\d+/g).map(Number);
+    const points = [];
+    for (let i = 0; i < numbers.length; i += 2) points.push([numbers[i], numbers[i + 1]]);
+    // Sample the real curve, not just its control points.
+    let from = points[0];
+    for (let i = 1; i < points.length; i += 2) {
+      const [c, to] = [points[i], points[i + 1]];
+      for (let t = 0; t <= 1; t += 0.1) {
+        const at = (k) => (1 - t) ** 2 * from[k] + 2 * (1 - t) * t * c[k] + t * t * to[k];
+        assert.ok(Math.hypot(at(0), at(1)) >= BLOB_MIN_RADIUS);
+      }
+      from = to;
+    }
+  }
+  assert.ok(DROP.cover < DROP.reveal && DROP.total <= 550);
+});
+
+test('the pearl rises, then lands exactly on the lake', () => {
+  const lake = { x: -80, y: -190 };
+  assert.deepEqual(arcPoint(1, lake, 36), lake);
+  const start = arcPoint(0, lake, 36);
+  assert.equal(Math.hypot(start.x, start.y), 0);
+  const highest = Math.min(...Array.from({ length: 21 }, (_, i) => arcPoint(i / 20, lake, 36).y));
+  assert.ok(highest < lake.y);
+  assert.equal(span(PEARL.land, PEARL.shrinkTo, PEARL.land), 1);
+  assert.ok(PEARL.total <= 1100);
+  assert.equal(mixHex('#000000', '#ffffff', 0.5), '#808080');
+});
+
+test('home scene leaves room for the last buttons', () => {
+  const source = { width: 329, lakeEdge: 285 };
+  // iPhone 17: 874 pt minus the status bar, home indicator and tab bar.
+  const height = 874 - 62 - 34 - 49;
+  const width = homeSceneWidth({ width: 402, height, source });
+  assert.ok(width >= 402 * 0.88 && width <= 402);
+  assert.ok(HOME_FIXED_HEIGHT + (width / source.width) * source.lakeEdge <= height + 1e-9);
+  // iPhone SE scrolls: the scene stops shrinking at 88%.
+  assert.equal(homeSceneWidth({ width: 375, height: 667 - 20 - 49, source }), 375 * 0.88);
+  assert.equal(homeSceneWidth({ width: 440, height: 956 - 62 - 34 - 49, source }), 440);
 });

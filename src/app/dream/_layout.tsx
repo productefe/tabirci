@@ -26,6 +26,7 @@ export default function DreamLayout() {
           backgroundColor: theme.background,
         },
       }}>
+      <Stack.Screen name="record" options={{ title: 'Sesle anlat', headerShown: false }} />
       <Stack.Screen name="text" options={{ title: 'Yazarak anlat' }} />
       <Stack.Screen name="feeling" options={{ title: 'His ekle' }} />
       <Stack.Screen name="transcript" options={{ title: 'Transkript' }} />

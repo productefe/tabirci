@@ -2,6 +2,7 @@ import {
   DefaultTheme,
   Stack,
   ThemeProvider,
+  useSegments,
   type Theme,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -20,10 +21,12 @@ import {
 import { useEffect, useState } from 'react';
 
 import { BrandedSplashOverlay } from '@/components/branded-splash';
+import { DropTransitionProvider, useDropTransition } from '@/components/drop-transition';
 import { EbruTransitionProvider } from '@/components/ebru-transition';
 import { Colors, Fonts } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 import { ProfileProvider, useProfile } from '@/providers/profile-provider';
+import { VoiceRecorderProvider } from '@/providers/voice-recorder-provider';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -42,7 +45,22 @@ const navTheme: Theme = {
   },
 };
 
+/** Pages the home screen opens with a drop; they fade back instead of sliding. */
+const DROP_PAGES = ['record', 'text', 'feeling'];
+
+/** Only for those pages: a dream opened from the archive keeps the default slide. */
+function useDreamAnimation() {
+  const { dropping, reduced } = useDropTransition();
+  const [root, page]: string[] = useSegments();
+  if (dropping && !reduced) return { animation: 'none' } as const;
+  if (dropping || (root === 'dream' && DROP_PAGES.includes(page))) {
+    return { animation: 'fade', animationDuration: reduced ? 150 : 180 } as const;
+  }
+  return {};
+}
+
 function RootNavigator() {
+  const dreamAnimation = useDreamAnimation();
   const { session, initializing } = useAuth();
   const { profile, loading: profileLoading } = useProfile();
   const [fontsLoaded, fontError] = useFonts({
@@ -83,7 +101,7 @@ function RootNavigator() {
             }}>
             <Stack.Protected guard={!!session && onboardingCompleted}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="dream" options={{ headerShown: false }} />
+              <Stack.Screen name="dream" options={{ headerShown: false, ...dreamAnimation }} />
               {__DEV__ ? (
                 <Stack.Screen
                   name="dev/motif-gallery"
@@ -113,7 +131,11 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <ProfileProvider>
-        <RootNavigator />
+        <VoiceRecorderProvider>
+          <DropTransitionProvider>
+            <RootNavigator />
+          </DropTransitionProvider>
+        </VoiceRecorderProvider>
       </ProfileProvider>
     </AuthProvider>
   );

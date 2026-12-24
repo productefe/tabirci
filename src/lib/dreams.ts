@@ -161,6 +161,12 @@ export async function uploadDreamAudio(localUri: string, userId: string): Promis
   return { path, error: null };
 }
 
+/** Best effort: deletes an uploaded recording that will not be transcribed. */
+export async function removeDreamAudio(path: string): Promise<void> {
+  const { error } = await supabase.storage.from('dream-audio').remove([path]);
+  if (error) console.warn('remove dream audio', error.message);
+}
+
 export async function transcribeDreamAudio(input: {
   path: string;
   durationSeconds: number;

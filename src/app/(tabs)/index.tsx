@@ -1,20 +1,42 @@
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useSharedValue, withTiming } from 'react-native-reanimated';
+import { useMemo, useRef, useState } from 'react';
+import {
+  Linking,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type GestureResponderEvent,
+} from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DreamlessButton } from '@/components/dreamless-button';
+import { pressOrigin, useDropTransition } from '@/components/drop-transition';
 import { HomeScene, LAKE_EDGE_Y, SCENE_SOURCE } from '@/components/home-scene';
 import { TezhipDivider } from '@/components/tezhip-divider';
-import { MIC_SIZE_EMBEDDED, VoiceCapture } from '@/components/voice-capture';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { Pill } from '@/components/ui/chip';
+import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
-import { CREDIT_PLACEHOLDER, MaxContentWidth, Spacing, Type } from '@/constants/theme';
+import { HIT_SLOP } from '@/components/ui/tokens';
+import {
+  CREDIT_PLACEHOLDER,
+  MaxContentWidth,
+  Radius,
+  Spacing,
+  Type,
+} from '@/constants/theme';
+import { TabBarChromeHeight } from '@/hooks/use-tab-screen-bottom-inset';
+import { useTheme } from '@/hooks/use-theme';
+import { homeSceneWidth } from '@/lib/capture';
 import { lastNightMoonLabel } from '@/lib/moon-phase';
+import { requestMicrophonePermission } from '@/lib/permissions';
 import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
+import { useVoiceRecorder } from '@/providers/voice-recorder-provider';
+
+const MIC_SIZE = 76;
 
 function greetingForHour(hour: number): string {
   if (hour >= 5 && hour < 12) return 'Günaydın';
@@ -29,8 +51,11 @@ function firstName(displayName: string | null | undefined): string | null {
 }
 
 export default function TodayScreen() {
-  const router = useRouter();
-  const { width: windowWidth } = useWindowDimensions();
+  const theme = useTheme();
+  const screen = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const drop = useDropTransition();
+  const voice = useVoiceRecorder();
   const { user } = useAuth();
   const { profile } = useProfile();
 
@@ -39,22 +64,36 @@ export default function TodayScreen() {
   const name = firstName(profile?.display_name);
   const moonLabel = useMemo(() => lastNightMoonLabel(new Date()), []);
 
-  const sceneWidth = Math.min(windowWidth, MaxContentWidth);
+  const sceneWidth = homeSceneWidth({
+    width: Math.min(screen.width, MaxContentWidth),
+    height: screen.height - insets.top - insets.bottom - TabBarChromeHeight,
+    source: { width: SCENE_SOURCE.width, lakeEdge: LAKE_EDGE_Y },
+  });
   const sceneScale = sceneWidth / SCENE_SOURCE.width;
-  const sceneHeight = SCENE_SOURCE.height * sceneScale;
-  // Pull the capture block up so the mic centre sits on the lake's lower edge.
-  const captureOverlap =
-    sceneHeight - LAKE_EDGE_Y * sceneScale + MIC_SIZE_EMBEDDED / 2 + Spacing.two;
+  // Pull the mic up so its centre sits on the lake's lower edge.
+  const micOverlap =
+    (SCENE_SOURCE.height - LAKE_EDGE_Y) * sceneScale + MIC_SIZE / 2 + Spacing.three;
 
-  const level = useSharedValue(0);
-  const [listening, setListening] = useState(false);
-  const handleLevel = useCallback(
-    (next: number | null) => {
-      level.set(withTiming(next ?? 0, { duration: 180 }));
-      setListening(next !== null);
-    },
-    [level],
-  );
+  const sceneRef = useRef<View>(null);
+  const pearl = useSharedValue(0);
+  const [micDenied, setMicDenied] = useState(false);
+  const askingMic = useRef(false);
+
+  const originOf = (event: GestureResponderEvent) =>
+    pressOrigin(event, { x: screen.width / 2, y: screen.height * 0.7 });
+
+  async function openVoice(event: GestureResponderEvent) {
+    if (askingMic.current) return;
+    const origin = originOf(event);
+    askingMic.current = true;
+    const granted = await requestMicrophonePermission().catch(() => false);
+    askingMic.current = false;
+    setMicDenied(!granted);
+    // Recording starts with the tap, not when its page has opened.
+    if (granted && drop.trigger({ kind: 'voice', origin, href: '/dream/record' })) {
+      void voice.start();
+    }
+  }
 
   return (
     <Screen scroll edges={['top']} tabBar padded={false} contentStyle={styles.screen}>
@@ -78,16 +117,51 @@ export default function TodayScreen() {
       </View>
 
       <View style={styles.scene}>
-        <HomeScene width={sceneWidth} level={level} active={listening} />
+        <View ref={sceneRef} collapsable={false}>
+          <HomeScene width={sceneWidth} pearl={pearl} />
+        </View>
       </View>
 
-      <View style={[styles.capture, { marginTop: -captureOverlap }]}>
-        <VoiceCapture onLevel={handleLevel} />
+      <View style={[styles.capture, { marginTop: -micOverlap }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sesle anlat"
+          hitSlop={HIT_SLOP}
+          onPress={(event) => void openVoice(event)}
+          style={({ pressed }) => [
+            styles.mic,
+            { backgroundColor: pressed ? theme.primaryPressed : theme.primary },
+          ]}>
+          <Icon name="mic" size={28} color={theme.accentContrast} />
+        </Pressable>
+        <AppText variant="label" tone="primary">
+          Sesle anlat
+        </AppText>
+        {micDenied || voice.error ? (
+          <AppText
+            variant="caption"
+            tone="danger"
+            style={styles.centered}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite">
+            {micDenied ? 'Mikrofon izni gerekli. İzni açıp yeniden dene.' : voice.error}
+          </AppText>
+        ) : null}
+        {micDenied ? (
+          <AppButton
+            label="Ayarları aç"
+            variant="ghost"
+            accessibilityLabel="Sistem ayarlarını aç"
+            onPress={() => void Linking.openSettings()}
+          />
+        ) : null}
       </View>
 
-      {user ? <DreamlessButton key={user.id} userId={user.id} /> : null}
+      {user ? (
+        <DreamlessButton key={user.id} userId={user.id} sceneRef={sceneRef} pearl={pearl} />
+      ) : null}
 
-      <AppText variant="meta" tone="secondary" style={styles.moon}>
+      <AppText variant="meta" tone="mist" style={styles.centered}>
         {`Dün gece: ${moonLabel}`}
       </AppText>
 
@@ -97,14 +171,18 @@ export default function TodayScreen() {
           variant="pill"
           icon="pencil"
           accessibilityLabel="Yazarak rüya anlat"
-          onPress={() => router.push('/dream/text')}
+          onPress={(event) =>
+            drop.trigger({ kind: 'text', origin: originOf(event), href: '/dream/text' })
+          }
         />
         <AppButton
           label="His ekle"
           variant="pill"
           icon="heart"
           accessibilityLabel="His kaydı ekle"
-          onPress={() => router.push('/dream/feeling')}
+          onPress={(event) =>
+            drop.trigger({ kind: 'feeling', origin: originOf(event), href: '/dream/feeling' })
+          }
         />
       </View>
     </Screen>
@@ -126,7 +204,7 @@ const styles = StyleSheet.create({
   greeting: {
     alignItems: 'center',
     paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
+    paddingTop: Spacing.one,
   },
   greetingLine: {
     ...Type.greeting,
@@ -142,11 +220,21 @@ const styles = StyleSheet.create({
   },
   scene: {
     alignItems: 'center',
+    marginTop: -Spacing.two,
   },
   capture: {
+    alignItems: 'center',
+    gap: Spacing.two,
     paddingHorizontal: Spacing.four,
   },
-  moon: {
+  mic: {
+    width: MIC_SIZE,
+    height: MIC_SIZE,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centered: {
     textAlign: 'center',
   },
   secondary: {
@@ -154,6 +242,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.three,
     paddingHorizontal: Spacing.four,
-    marginTop: Spacing.two + Spacing.one,
   },
 });
