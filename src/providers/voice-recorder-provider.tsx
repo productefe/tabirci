@@ -15,6 +15,7 @@ import { AccessibilityInfo, AppState } from 'react-native';
 import { useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { normalizeMetering, reachedRecordingLimit, type VoiceStatus } from '@/lib/capture';
+import { consentStore } from '@/lib/consent-store';
 import { clearDreamDraft, getDreamDraft, setDreamDraft } from '@/lib/dream-draft';
 import { removeDreamAudio, transcribeDreamAudio, uploadDreamAudio } from '@/lib/dreams';
 import { hapticLight } from '@/lib/haptics';
@@ -192,6 +193,10 @@ export function VoiceRecorderProvider({ children }: { children: ReactNode }) {
       }
       if (id !== run.current) return;
       if (!current.uri) throw new Error('Kayıt dosyası bulunamadı.');
+
+      // Read from the account now: it may have been withdrawn on another phone.
+      await consentStore.assertFresh();
+      if (id !== run.current) return;
 
       const durationSeconds = Math.max(1, Math.round(current.millis / 1000));
       const reused = current.path;

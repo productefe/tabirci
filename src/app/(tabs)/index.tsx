@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Linking,
   Pressable,
   StyleSheet,
@@ -20,18 +21,14 @@ import { Pill } from '@/components/ui/chip';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { HIT_SLOP } from '@/components/ui/tokens';
-import {
-  CREDIT_PLACEHOLDER,
-  MaxContentWidth,
-  Radius,
-  Spacing,
-  Type,
-} from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing, Type } from '@/constants/theme';
+import { useCredits } from '@/hooks/use-credits';
 import { TabBarChromeHeight } from '@/hooks/use-tab-screen-bottom-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { homeSceneWidth } from '@/lib/capture';
 import { lastNightMoonLabel } from '@/lib/moon-phase';
 import { requestMicrophonePermission } from '@/lib/permissions';
+import { useAiConsent } from '@/providers/ai-consent-provider';
 import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
 import { useVoiceRecorder } from '@/providers/voice-recorder-provider';
@@ -56,6 +53,8 @@ export default function TodayScreen() {
   const insets = useSafeAreaInsets();
   const drop = useDropTransition();
   const voice = useVoiceRecorder();
+  const consent = useAiConsent();
+  const credits = useCredits();
   const { user } = useAuth();
   const { profile } = useProfile();
 
@@ -77,6 +76,8 @@ export default function TodayScreen() {
   const sceneRef = useRef<View>(null);
   const pearl = useSharedValue(0);
   const [micDenied, setMicDenied] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
   const askingMic = useRef(false);
 
   const originOf = (event: GestureResponderEvent) =>
@@ -86,6 +87,22 @@ export default function TodayScreen() {
     if (askingMic.current) return;
     const origin = originOf(event);
     askingMic.current = true;
+    setConsentError(null);
+    // Known from this session: nothing to wait for. It is read again before sending.
+    if (consent.status !== 'granted') {
+      setChecking(consent.status === 'unknown');
+      let agreed = false;
+      try {
+        agreed = await consent.ensure();
+      } catch (e) {
+        setConsentError((e as Error).message);
+      }
+      setChecking(false);
+      if (!agreed) {
+        askingMic.current = false;
+        return;
+      }
+    }
     const granted = await requestMicrophonePermission().catch(() => false);
     askingMic.current = false;
     setMicDenied(!granted);
@@ -101,7 +118,7 @@ export default function TodayScreen() {
         <AppText variant="subtitle" tone="primary">
           Tabirci
         </AppText>
-        <Pill label={`${CREDIT_PLACEHOLDER} kredi`} gold accessibilityLabel={`${CREDIT_PLACEHOLDER} kredi`} />
+        <Pill label={`${credits.balance} kredi`} gold />
       </View>
 
       <View style={styles.greeting}>
@@ -126,25 +143,32 @@ export default function TodayScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Sesle anlat"
+          accessibilityState={{ busy: checking }}
           hitSlop={HIT_SLOP}
           onPress={(event) => void openVoice(event)}
           style={({ pressed }) => [
             styles.mic,
             { backgroundColor: pressed ? theme.primaryPressed : theme.primary },
           ]}>
-          <Icon name="mic" size={28} color={theme.accentContrast} />
+          {checking ? (
+            <ActivityIndicator color={theme.accentContrast} />
+          ) : (
+            <Icon name="mic" size={28} color={theme.accentContrast} />
+          )}
         </Pressable>
         <AppText variant="label" tone="primary">
           Sesle anlat
         </AppText>
-        {micDenied || voice.error ? (
+        {micDenied || consentError || voice.error ? (
           <AppText
             variant="caption"
             tone="danger"
             style={styles.centered}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite">
-            {micDenied ? 'Mikrofon izni gerekli. İzni açıp yeniden dene.' : voice.error}
+            {micDenied
+              ? 'Mikrofon izni gerekli. İzni açıp yeniden dene.'
+              : (consentError ?? voice.error)}
           </AppText>
         ) : null}
         {micDenied ? (

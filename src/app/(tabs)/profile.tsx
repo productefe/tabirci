@@ -21,12 +21,15 @@ import { SectionHeader } from '@/components/ui/section-header';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteAccount, exportUserData } from '@/lib/account';
+import type { ConsentSnapshot } from '@/lib/ai-consent';
+import { consentStore } from '@/lib/consent-store';
 import { hapticWarning } from '@/lib/haptics';
 import {
   getNotificationPermissionState,
   requestNotificationPermission,
   type NotificationPermissionState,
 } from '@/lib/permissions';
+import { useAiConsent } from '@/providers/ai-consent-provider';
 import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
 
@@ -56,11 +59,34 @@ function permissionLabel(state: NotificationPermissionState): string {
   }
 }
 
+function consentLabel({ status, record }: ConsentSnapshot): string {
+  const date = record
+    ? new Date(record.at).toLocaleDateString('tr-TR', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : '';
+  switch (status) {
+    case 'unknown':
+      return 'Onay durumu okunamadı. Yeniden denemek için dokun.';
+    case 'unasked':
+      return 'Henüz sorulmadı.';
+    case 'granted':
+      return `Ses kaydın ve rüya metnin OpenAI’a gönderilebilir. ${date}`;
+    case 'refused':
+      return record?.status === 'withdrawn'
+        ? `Geri çekildi, yeni gönderim yapılmaz. ${date}`
+        : `Onay verilmedi, gönderim yapılmaz. ${date}`;
+  }
+}
+
 export default function ProfileScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { user, signOut } = useAuth();
   const { profile, updateProfileSettings } = useProfile();
+  const consent = useAiConsent();
 
   const [time, setTime] = useState(() => parseTime(profile?.notification_time));
   const [showPicker, setShowPicker] = useState(false);
@@ -76,6 +102,8 @@ export default function ProfileScreen() {
         setTime(parseTime(profile.notification_time));
       }
       void getNotificationPermissionState().then(setNotifPermission);
+      // It may have changed on another phone.
+      consentStore.refresh().catch(() => {});
     }, [profile]),
   );
 
@@ -148,6 +176,43 @@ export default function ProfileScreen() {
       setMessage('Paylaşım bu cihazda kullanılamıyor.');
     }
     setBusy(false);
+  }
+
+  function handleConsent() {
+    if (consent.status === 'unknown') {
+      consentStore.refresh().catch((e: Error) => {
+        setMessageTone('error');
+        setMessage(e.message);
+      });
+      return;
+    }
+    if (consent.status !== 'granted') {
+      void consent.ask();
+      return;
+    }
+    Alert.alert(
+      'Onayı geri çek',
+      'Yeni ses kaydı ve rüya metni yapay zekâya gönderilmez. Önceki yorumların silinmez.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Geri çek',
+          style: 'destructive',
+          onPress: () => {
+            consentStore.withdraw().then(
+              () => {
+                setMessageTone('ok');
+                setMessage('Onayın geri çekildi.');
+              },
+              () => {
+                setMessageTone('error');
+                setMessage('Onayın geri çekilemedi, hâlâ geçerli. Bağlantına bakıp yeniden dene.');
+              },
+            );
+          },
+        },
+      ],
+    );
   }
 
   function handleDelete() {
@@ -237,6 +302,18 @@ export default function ProfileScreen() {
         <View style={styles.sectionHead}>
           <SectionHeader title="Gizlilik" />
         </View>
+        <ListRow
+          title="Yapay zekâ onayı"
+          subtitle={consentLabel(consent)}
+          meta={
+            consent.status === 'granted'
+              ? 'Geri çek'
+              : consent.status === 'unknown'
+                ? undefined
+                : 'Onay ver'
+          }
+          onPress={handleConsent}
+        />
         <ListRow
           title="Gizlilik & metodoloji"
           subtitle="Veri kullanımı ve ne yaptığımız / yapmadığımız"

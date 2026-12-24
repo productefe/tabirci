@@ -32,30 +32,24 @@ export type DreamTraditionAnalysis = {
   created_at: string;
 };
 
-export const TRADITIONS: {
-  id: TraditionId;
-  title: string;
-  creditLabel: string;
-}[] = [
-  {
-    id: 'turk_islam',
-    title: 'Geleneksel Türk-İslam Tabiri',
-    creditLabel: '1 kredi',
-  },
+/** The traditions offered beside the traditional reading, which opens by itself. */
+export type OtherTraditionId = Exclude<TraditionId, 'turk_islam'>;
+
+export const OTHER_TRADITIONS: { id: OtherTraditionId; title: string; summary: string }[] = [
   {
     id: 'mevlana',
     title: 'Tasavvufi',
-    creditLabel: '1 kredi',
+    summary: 'Rüyana kalbin yolculuğu ve içe dönüş açısından bakar.',
   },
   {
     id: 'ibn_sina',
     title: 'Psikoloji',
-    creditLabel: '1 kredi',
+    summary: 'Rüyana duyguların ve günlük yaşamın açısından bakar.',
   },
   {
     id: 'uzak_dogu',
-    title: 'Uzak Doğu Felsefesi',
-    creditLabel: '1 kredi',
+    title: 'Uzak Doğu',
+    summary: 'Rüyana denge, akış ve doğanın döngüsü açısından bakar.',
   },
 ];
 
@@ -73,6 +67,21 @@ export async function fetchAnalysesForDream(
   }
 
   return (data ?? []) as DreamTraditionAnalysis[];
+}
+
+/** One saved analysis, or null when there is none. Throws when it cannot be read. */
+export async function fetchAnalysis(
+  dreamId: string,
+  tradition: TraditionId,
+): Promise<DreamTraditionAnalysis | null> {
+  const { data, error } = await supabase
+    .from('dream_tradition_analyses')
+    .select('*')
+    .eq('dream_id', dreamId)
+    .eq('tradition', tradition)
+    .maybeSingle();
+  if (error) throw error;
+  return data as DreamTraditionAnalysis | null;
 }
 
 export async function analyzeTradition(

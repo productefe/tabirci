@@ -103,9 +103,6 @@ export default function OnboardingPermissionsScreen() {
           Her sabah “Dün gece ne gördün?” diye soralım. Saati seç; mikrofon ve bildirim izinleri
           kaydı kolaylaştırır — reddedersen de uygulamayı kullanmaya devam edebilirsin.
         </AppText>
-        <AppText variant="caption" tone="mist">
-          Ses yalnızca senin hesabında işlenir.
-        </AppText>
       </View>
 
       <View style={styles.section}>

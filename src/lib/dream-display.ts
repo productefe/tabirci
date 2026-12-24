@@ -23,7 +23,8 @@ export function fallbackTitle(text: string, max = FALLBACK_TITLE_MAX): string {
   return `${head.replace(/[\s,;:.\-–—]+$/, '')}…`;
 }
 
-function storedTitle(dream: DreamRow, text: string | null): string | null {
+/** Title worth showing on its own, or null for placeholders and transcript cuts. */
+export function storedTitle(dream: DreamRow, text: string | null): string | null {
   const title = dream.title?.trim();
   if (!title || PLACEHOLDER_TITLES.has(title)) return null;
   // Pre-migration rows stored a raw 48-char transcript cut as the title.

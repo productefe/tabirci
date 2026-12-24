@@ -24,6 +24,7 @@ import { BrandedSplashOverlay } from '@/components/branded-splash';
 import { DropTransitionProvider, useDropTransition } from '@/components/drop-transition';
 import { EbruTransitionProvider } from '@/components/ebru-transition';
 import { Colors, Fonts } from '@/constants/theme';
+import { AiConsentProvider } from '@/providers/ai-consent-provider';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 import { ProfileProvider, useProfile } from '@/providers/profile-provider';
 import { VoiceRecorderProvider } from '@/providers/voice-recorder-provider';
@@ -102,6 +103,10 @@ function RootNavigator() {
             <Stack.Protected guard={!!session && onboardingCompleted}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="dream" options={{ headerShown: false, ...dreamAnimation }} />
+              <Stack.Screen
+                name="ai-consent"
+                options={{ headerShown: false, animation: 'fade' }}
+              />
               {__DEV__ ? (
                 <Stack.Screen
                   name="dev/motif-gallery"
@@ -117,7 +122,7 @@ function RootNavigator() {
             </Stack.Protected>
             <Stack.Screen
               name="profile/methodology"
-              options={{ title: 'Gizlilik & metodoloji' }}
+              options={{ title: 'Gizlilik & metodoloji', headerBackTitle: 'Geri' }}
             />
           </Stack>
         </ThemeProvider>
@@ -131,11 +136,13 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <ProfileProvider>
-        <VoiceRecorderProvider>
-          <DropTransitionProvider>
-            <RootNavigator />
-          </DropTransitionProvider>
-        </VoiceRecorderProvider>
+        <AiConsentProvider>
+          <VoiceRecorderProvider>
+            <DropTransitionProvider>
+              <RootNavigator />
+            </DropTransitionProvider>
+          </VoiceRecorderProvider>
+        </AiConsentProvider>
       </ProfileProvider>
     </AuthProvider>
   );

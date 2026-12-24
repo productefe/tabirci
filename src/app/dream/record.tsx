@@ -9,6 +9,7 @@ import { Screen } from '@/components/ui/screen';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { formatDuration, inLastMinute, needsDiscardConfirm } from '@/lib/capture';
 import { hapticWarning } from '@/lib/haptics';
+import { useAiConsent } from '@/providers/ai-consent-provider';
 import { useVoiceRecorder } from '@/providers/voice-recorder-provider';
 
 /** Sesle anlat — the recording itself lives in VoiceRecorderProvider. */
@@ -17,6 +18,8 @@ export default function RecordScreen() {
   const focused = useIsFocused();
   const { width } = useWindowDimensions();
   const { status, seconds, error, level, resume, finish, discard } = useVoiceRecorder();
+
+  const consent = useAiConsent();
 
   const guarded = needsDiscardConfirm(status, seconds);
 
@@ -45,6 +48,13 @@ export default function RecordScreen() {
 
   // Swiping back within the first seconds leaves without asking.
   useEffect(() => discard, [discard]);
+
+  /** Without consent the recording waits here; trying again asks for it first. */
+  async function retry() {
+    const refused = consent.status === 'refused' || consent.status === 'unasked';
+    if (refused && !(await consent.ask())) return;
+    void finish();
+  }
 
   const paused = status === 'paused';
   const failed = status === 'failed';
@@ -115,7 +125,7 @@ export default function RecordScreen() {
           loading={processing}
           disabled={status === 'starting' || status === 'idle'}
           style={styles.finish}
-          onPress={() => void finish()}
+          onPress={() => void (failed ? retry() : finish())}
         />
         <AppButton
           label="İptal"

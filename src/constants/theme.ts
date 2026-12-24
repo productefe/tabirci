@@ -182,6 +182,3 @@ export const MaxContentWidth = 560;
 
 /** Native + JS splash background */
 export const BrandSplash = Colors.background;
-
-/** Placeholder until a credit ledger exists. Not wired to quotas. */
-export const CREDIT_PLACEHOLDER = 5;

@@ -20,6 +20,13 @@ export default function MethodologyScreen() {
         Az veriyle kişisel desen uydurmaz.
       </AppText>
 
+      <AppText variant="subtitle">Yapay zekâ</AppText>
+      <AppText variant="body" tone="mist" style={styles.body}>
+        Onay verirsen ses kaydın yazıya çevrilmek, rüya metnin yorumlanmak üzere OpenAI’a
+        gönderilir. Onay vermeden ikisi de gönderilmez. Onayını Profil’deki Gizlilik bölümünden geri
+        çekebilirsin; önceki yorumların silinmez.
+      </AppText>
+
       <AppText variant="subtitle">Verilerin</AppText>
       <AppText variant="body" tone="mist" style={styles.body}>
         Rüyaların ve yorumların sana aittir. İstediğin zaman JSON olarak dışa aktarabilir veya

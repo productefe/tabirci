@@ -24,7 +24,6 @@ export { EmptyState } from '@/components/ui/empty-state';
 export { LoadingState } from '@/components/ui/loading-state';
 export { ErrorState } from '@/components/ui/error-state';
 export { BottomActionBar } from '@/components/ui/bottom-action-bar';
-export { TraditionPanel } from '@/components/ui/tradition-panel';
 export { Disclaimer } from '@/components/ui/disclaimer';
 export { Icon, type AppIconName } from '@/components/ui/icon';
 export { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';

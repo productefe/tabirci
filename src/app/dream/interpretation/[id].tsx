@@ -1,539 +1,198 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { DreamSummary } from '@/components/interpretation/dream-summary';
+import { RetryNotice } from '@/components/interpretation/retry-notice';
+import { TraditionCard } from '@/components/interpretation/tradition-card';
+import { TraditionalSection } from '@/components/interpretation/traditional-section';
+import { Pearl } from '@/components/pearl';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { Disclaimer } from '@/components/ui/disclaimer';
+import { Icon } from '@/components/ui/icon';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Screen } from '@/components/ui/screen';
-import { SectionHeader } from '@/components/ui/section-header';
-import { SymbolChip } from '@/components/ui/symbol-chip';
-import { TraditionPanel } from '@/components/ui/tradition-panel';
-import { HIT_SLOP } from '@/components/ui/tokens';
+import { MIN_TOUCH } from '@/components/ui/tokens';
 import { Spacing } from '@/constants/theme';
+import { useCredits } from '@/hooks/use-credits';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
-import { hapticSelection } from '@/lib/haptics';
-import { fetchDreamById, fetchInterpretationForDream } from '@/lib/interpretations';
-import type { DreamRow } from '@/lib/dreams';
-import { DEFAULT_LENS, loadLastLens, pickInitialLens, saveLastLens } from '@/lib/last-lens';
-import { fetchPatternsSnapshot } from '@/lib/patterns';
-import {
-  TRADITIONS,
-  analyzeTradition,
-  fetchAnalysesForDream,
-  type DreamTraditionAnalysis,
-  type MatchedTerm,
-  type TraditionId,
-} from '@/lib/traditions';
+import { canInterpret, hasNoMatch } from '@/lib/analysis-requests';
+import { fetchDreamPage, type DreamPage } from '@/lib/interpretations';
+import { useTraditionRequest } from '@/lib/tradition-requests';
+import { OTHER_TRADITIONS } from '@/lib/traditions';
 
-const TRADITIONAL_LENSES = new Set<TraditionId>(['turk_islam', 'mevlana']);
+const AI_DISCLAIMER =
+  'Tabirler yapay zekâ ile hazırlanır. Sembolik ve öz farkındalık amaçlıdır; psikolojik veya tıbbi değerlendirme değildir.';
 
-const LENS_LABELS: Record<TraditionId, string> = {
-  turk_islam: 'Geleneksel',
-  mevlana: 'Tasavvufi',
-  ibn_sina: 'Psikoloji',
-  uzak_dogu: 'Uzak Doğu',
-};
+type PageState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'missing' }
+  | { status: 'ready'; page: DreamPage };
 
-function formatDisplayDate(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('tr-TR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
-function inputTypeLabel(dream: DreamRow): string {
-  if (dream.input_type === 'feeling_only') return 'Sadece his';
-  if (dream.input_type === 'voice') return 'Ses kaydı';
-  return 'Yazılı anlatım';
-}
-
-/** First 2–4 sentences for editorial summary — presentation only. */
-function editorialSummary(text: string, maxSentences = 3): string {
-  const trimmed = text.trim();
-  if (!trimmed) return '';
-  const parts = trimmed.split(/(?<=[.!?…])\s+/).filter((p) => p.length > 0);
-  if (parts.length <= maxSentences) return trimmed;
-  return parts.slice(0, maxSentences).join(' ');
-}
-
-function collectSymbols(
-  analyses: Partial<Record<TraditionId, DreamTraditionAnalysis>>,
-): MatchedTerm[] {
-  const map = new Map<string, MatchedTerm>();
-  for (const analysis of Object.values(analyses)) {
-    if (!analysis?.matched_terms) continue;
-    for (const term of analysis.matched_terms) {
-      if (!term?.terim) continue;
-      const key = term.terim.trim().toLocaleLowerCase('tr-TR');
-      if (!map.has(key)) map.set(key, term);
-    }
-  }
-  return [...map.values()];
-}
-
-function analysisStatusLabel(
-  analyses: Partial<Record<TraditionId, DreamTraditionAnalysis>>,
-  loading: boolean,
-  errors: Partial<Record<TraditionId, string | null>>,
-): string {
-  const ready = TRADITIONS.filter((t) => analyses[t.id]).length;
-  const failed = TRADITIONS.filter((t) => errors[t.id]).length;
-  if (loading) return 'Analiz sürüyor…';
-  if (ready === 0 && failed === 0) return 'Henüz gelenek analizi yok';
-  if (ready === 0 && failed > 0) return 'Analiz başarısız — yeniden deneyebilirsin';
-  return `${ready}/${TRADITIONS.length} gelenek hazır`;
-}
-
-export default function InterpretationScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+/** Drawn here because this is usually the first page of its stack, where none appears. */
+function BackButton() {
   const router = useRouter();
   const theme = useTheme();
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const sourcesY = useRef(0);
-  /** Set once the user picks a lens, so the initial selection never overrides it. */
-  const userPickedLens = useRef(false);
-
-  const [dream, setDream] = useState<DreamRow | null>(null);
-  const [analyses, setAnalyses] = useState<Partial<Record<TraditionId, DreamTraditionAnalysis>>>(
-    {},
-  );
-  const [activeLens, setActiveLens] = useState<TraditionId>(DEFAULT_LENS);
-  const [loadingBoxes, setLoadingBoxes] = useState<Partial<Record<TraditionId, boolean>>>({});
-  const [boxErrors, setBoxErrors] = useState<Partial<Record<TraditionId, string | null>>>({});
-  const [pageLoading, setPageLoading] = useState(true);
-  const [highlightedTerm, setHighlightedTerm] = useState<string | null>(null);
-  const [archiveHits, setArchiveHits] = useState<string[]>([]);
-  const [reflectionQuestion, setReflectionQuestion] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!id) return;
-    userPickedLens.current = false;
-
-    void (async () => {
-      setPageLoading(true);
-      const dreamRow = await fetchDreamById(id);
-      setDream(dreamRow);
-
-      if (dreamRow && dreamRow.input_type !== 'feeling_only') {
-        const [rows, remembered] = await Promise.all([
-          fetchAnalysesForDream(id),
-          loadLastLens(),
-        ]);
-        const map: Partial<Record<TraditionId, DreamTraditionAnalysis>> = {};
-        for (const row of rows) {
-          map[row.tradition] = row;
-        }
-        setAnalyses(map);
-
-        // Selection only: does not start an analysis or change the remembered lens.
-        if (!userPickedLens.current) {
-          setActiveLens(pickInitialLens(remembered, new Set(rows.map((r) => r.tradition))));
-        }
-
-        const legacy = await fetchInterpretationForDream(id);
-        if (legacy?.reflection_question?.trim()) {
-          setReflectionQuestion(legacy.reflection_question.trim());
-        }
-
-        const patterns = await fetchPatternsSnapshot();
-        if (patterns.enoughData && patterns.topSymbols.length > 0) {
-          const dreamTerms = new Set(
-            rows
-              .flatMap((r) => r.matched_terms ?? [])
-              .map((t) => t.terim.trim().toLocaleLowerCase('tr-TR')),
-          );
-          const hits = patterns.topSymbols
-            .filter((s) => dreamTerms.has(s.label.trim().toLocaleLowerCase('tr-TR')))
-            .filter((s) => s.count >= 2)
-            .slice(0, 3)
-            .map((s) => `${s.label} (arşivinde ${s.count})`);
-          setArchiveHits(hits);
-        }
-      }
-
-      setPageLoading(false);
-    })();
-  }, [id]);
-
-  const ensureAnalysis = useCallback(
-    async (tradition: TraditionId) => {
-      if (!id || analyses[tradition] || loadingBoxes[tradition]) {
-        return;
-      }
-
-      setLoadingBoxes((current) => ({ ...current, [tradition]: true }));
-      setBoxErrors((current) => ({ ...current, [tradition]: null }));
-
-      const { data, error } = await analyzeTradition(id, tradition);
-      if (error) {
-        setBoxErrors((current) => ({ ...current, [tradition]: error.message }));
-      } else if (data) {
-        setAnalyses((current) => ({ ...current, [tradition]: data }));
-      }
-
-      setLoadingBoxes((current) => ({ ...current, [tradition]: false }));
-    },
-    [analyses, id, loadingBoxes],
-  );
-
-  function selectLens(tradition: TraditionId) {
-    if (tradition !== activeLens) {
-      void hapticSelection();
-    }
-    userPickedLens.current = true;
-    setActiveLens(tradition);
-    saveLastLens(tradition);
-    if (dream?.input_type !== 'feeling_only') {
-      void ensureAnalysis(tradition);
-    }
-  }
-
-  const symbols = useMemo(() => collectSymbols(analyses), [analyses]);
-  const anyLoading = TRADITIONS.some((t) => loadingBoxes[t.id]);
-  const status = analysisStatusLabel(analyses, anyLoading, boxErrors);
-
-  const summarySource = useMemo(() => {
-    const active = analyses[activeLens]?.interpretation_text;
-    if (active) return active;
-    for (const t of TRADITIONS) {
-      const text = analyses[t.id]?.interpretation_text;
-      if (text) return text;
-    }
-    return null;
-  }, [analyses, activeLens]);
-
-  const feelingOnly = dream?.input_type === 'feeling_only';
-
-  function onSymbolPress(term: string) {
-    setHighlightedTerm(term);
-    const owner = TRADITIONS.find((t) =>
-      analyses[t.id]?.matched_terms?.some(
-        (m) => m.terim.toLocaleLowerCase('tr-TR') === term.toLocaleLowerCase('tr-TR'),
-      ),
-    );
-    if (owner) {
-      userPickedLens.current = true;
-      setActiveLens(owner.id);
-      void ensureAnalysis(owner.id);
-    }
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({ y: Math.max(0, sourcesY.current - 24), animated: true });
-    });
-  }
-
-  if (pageLoading) {
-    return (
-      <Screen edges={['bottom']}>
-        <LoadingState label="Rüya yükleniyor…" />
-      </Screen>
-    );
-  }
-
-  if (!dream) {
-    return (
-      <Screen edges={['bottom']}>
-        <View style={styles.center}>
-          <AppText variant="body" tone="mist" style={styles.centerText}>
-            Rüya bulunamadı.
-          </AppText>
-          <AppButton label="Geri dön" onPress={() => router.back()} />
-        </View>
-      </Screen>
-    );
-  }
-
-  if (feelingOnly) {
-    return (
-      <Screen edges={['bottom']} scroll>
-        <DreamNarrationBlock dream={dream} />
-        <AppText variant="body" tone="mist" style={styles.centerText}>
-          Sadece his kayıtları için AI yorumu üretilmez — bu da geçerli bir günlük kaydıdır.
-        </AppText>
-        <AppButton label="Bugün’e dön" onPress={() => router.replace('/')} />
-      </Screen>
-    );
-  }
-
-  const activeAnalysis = analyses[activeLens];
-  const activeTradition = TRADITIONS.find((t) => t.id === activeLens)!;
-
   return (
-    <Screen edges={['bottom']} padded={false} style={styles.root}>
-      <ScrollView
-        ref={scrollRef}
-        contentContainerStyle={styles.scroll}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled">
-        <View style={styles.stack}>
-          <View>
-            <DreamNarrationBlock dream={dream} />
-          </View>
-
-          <View style={styles.section}>
-            <SectionHeader title="Analiz durumu" />
-            <AppText variant="meta" tone="mist">
-              {status}
-            </AppText>
-          </View>
-
-          {symbols.length > 0 ? (
-            <View style={styles.section}>
-              <SectionHeader
-                title="Eşleşen semboller"
-                subtitle="Dokununca ilgili kaynağa gider"
-              />
-              <View style={styles.chipRow}>
-                {symbols.map((term) => (
-                  <SymbolChip
-                    key={term.terim}
-                    label={term.terim}
-                    selected={
-                      highlightedTerm?.toLocaleLowerCase('tr-TR') ===
-                      term.terim.toLocaleLowerCase('tr-TR')
-                    }
-                    onPress={() => onSymbolPress(term.terim)}
-                  />
-                ))}
-              </View>
-            </View>
-          ) : null}
-
-          {summarySource ? (
-            <View style={styles.section}>
-              <SectionHeader title="Özet" subtitle="Seçili veya hazır yorumdan" />
-              <AppText variant="summary" style={styles.summary}>
-                {editorialSummary(summarySource)}
-              </AppText>
-              <Disclaimer />
-            </View>
-          ) : (
-            <View style={styles.section}>
-              <SectionHeader title="Özet" />
-              <AppText variant="body" tone="mist">
-                Bir gelenek seçerek yorum iste. Özet, hazır olduğunda burada görünür.
-              </AppText>
-              <Disclaimer />
-            </View>
-          )}
-
-          {archiveHits.length > 0 ? (
-            <View style={styles.section}>
-              <SectionHeader
-                title="Arşiv bağlantısı"
-                subtitle="Yalnızca senin önceki kayıtlarından"
-              />
-              {archiveHits.map((hit) => (
-                <AppText key={hit} variant="body" tone="mist">
-                  · {hit}
-                </AppText>
-              ))}
-            </View>
-          ) : null}
-
-          <View
-            style={styles.section}
-            onLayout={(e) => {
-              sourcesY.current = e.nativeEvent.layout.y;
-            }}>
-            <SectionHeader title="Yorum mercekleri" subtitle="Tek seferde bir gelenek" />
-            <View style={styles.lensRow}>
-              {TRADITIONS.map((item) => {
-                const selected = activeLens === item.id;
-                return (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                    hitSlop={HIT_SLOP}
-                    onPress={() => selectLens(item.id)}
-                    style={[
-                      styles.lensChip,
-                      {
-                        borderColor: selected ? theme.primary : theme.border,
-                        backgroundColor: selected ? theme.accentMuted : 'transparent',
-                      },
-                    ]}>
-                    <AppText
-                      variant="label"
-                      style={{ color: selected ? theme.ink : theme.mist }}
-                      numberOfLines={1}>
-                      {LENS_LABELS[item.id]}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View key={activeLens}>
-              <TraditionPanel
-                key={`${activeLens}-${highlightedTerm ?? 'none'}`}
-                title={activeTradition.title}
-                creditLabel={activeTradition.creditLabel}
-                open
-                loading={!!loadingBoxes[activeLens]}
-                error={boxErrors[activeLens] ?? null}
-                interpretation={activeAnalysis?.interpretation_text}
-                matchRationale={activeAnalysis?.match_rationale}
-                matchedTerms={activeAnalysis?.matched_terms}
-                sources={activeAnalysis?.sources}
-                ready={!!activeAnalysis}
-                highlightedTerm={highlightedTerm}
-                showTraditionalMark={
-                  TRADITIONAL_LENSES.has(activeLens) && !loadingBoxes[activeLens]
-                }
-                onToggle={() => {
-                  if (!activeAnalysis) void ensureAnalysis(activeLens);
-                }}
-              />
-            </View>
-          </View>
-
-          {reflectionQuestion ? (
-            <View style={styles.section}>
-              <SectionHeader title="Düşünmek için" />
-              <AppText variant="editorial" style={styles.reflection}>
-                {reflectionQuestion}
-              </AppText>
-            </View>
-          ) : null}
-
-          <AppButton label="Tamam" onPress={() => router.replace('/')} />
-        </View>
-      </ScrollView>
-    </Screen>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Geri"
+      onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+      style={styles.back}>
+      <Icon name="chevronLeft" size={20} color={theme.primary} />
+    </Pressable>
   );
 }
 
-function DreamNarrationBlock({ dream }: { dream: DreamRow }) {
-  const theme = useTheme();
-  const narration = (dream.edited_transcript ?? dream.transcript)?.trim();
-
+function CreditBadge() {
+  const { balance } = useCredits();
   return (
-    <View style={styles.dreamBlock} accessibilityRole="summary">
-      <AppText variant="meta" tone="mist" style={styles.date}>
-        {formatDisplayDate(dream.dream_date)}
-      </AppText>
-      {dream.title ? (
-        <AppText variant="dreamTitle">{dream.title}</AppText>
-      ) : null}
-
-      <View
-        style={[
-          styles.userContent,
-          { borderColor: theme.border, backgroundColor: theme.surface },
-        ]}>
-        <AppText variant="label" tone="mist">
-          Senin anlatımın
-        </AppText>
-        {narration ? (
-          <AppText variant="body" style={styles.narration}>
-            {narration}
-          </AppText>
-        ) : (
-          <AppText variant="body" tone="mist">
-            {dream.input_type === 'feeling_only'
-              ? 'Metin yok — yalnızca his kaydı.'
-              : 'Anlatım metni yok.'}
-          </AppText>
-        )}
-      </View>
-
-      <AppText variant="meta" tone="mist">
-        {[
-          inputTypeLabel(dream),
-          dream.main_emotion,
-          dream.is_nightmare ? 'kâbus' : null,
-          dream.intensity != null ? `yoğunluk ${dream.intensity}` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')}
+    <View accessible accessibilityLabel={`${balance} kredi`} style={styles.credits}>
+      <Pearl kind="dreamless" size={14} />
+      <AppText variant="label" tone="gold">
+        {`${balance} kredi`}
       </AppText>
     </View>
   );
 }
 
+export default function InterpretationScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  // A different dream starts from a clean page.
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: 'Yorum',
+          headerLeft: () => <BackButton />,
+          headerRight: () => <CreditBadge />,
+        }}
+      />
+      <Interpretation key={id} id={id} />
+    </>
+  );
+}
+
+function Interpretation({ id }: { id: string }) {
+  const router = useRouter();
+  const [state, setState] = useState<PageState>({ status: 'loading' });
+
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    fetchDreamPage(id).then(
+      (page) => {
+        if (current) setState(page ? { status: 'ready', page } : { status: 'missing' });
+      },
+      (e: Error) => {
+        console.warn('dream page', e.message);
+        if (current) setState({ status: 'failed' });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [attempt, id]);
+
+  if (state.status === 'ready') return <DreamReading page={state.page} />;
+
+  return (
+    <Screen edges={['bottom']} contentStyle={styles.center}>
+      {state.status === 'loading' ? (
+        <LoadingState label="Rüya yükleniyor…" />
+      ) : state.status === 'failed' ? (
+        <RetryNotice
+          message="Rüyan yüklenemedi. Bağlantına bakıp yeniden dene."
+          onRetry={() => {
+            setState({ status: 'loading' });
+            setAttempt(attempt + 1);
+          }}
+        />
+      ) : (
+        <>
+          <AppText variant="body" tone="mist" style={styles.centered}>
+            Rüya bulunamadı.
+          </AppText>
+          <AppButton label="Geri dön" onPress={() => router.back()} />
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function DreamReading({ page }: { page: DreamPage }) {
+  const router = useRouter();
+  const reduced = useReducedMotion();
+  const { dream, analyses, legacyText } = page;
+  const savedFor = (tradition: string) => analyses.find((row) => row.tradition === tradition);
+
+  const request = useTraditionRequest(dream.id, 'turk_islam');
+  const traditional = request.status === 'done' ? request.analysis : savedFor('turk_islam');
+  const suggestPsychology = traditional ? hasNoMatch(traditional) : false;
+  const cards = suggestPsychology
+    ? [...OTHER_TRADITIONS].sort(
+        (a, b) => Number(b.id === 'ibn_sina') - Number(a.id === 'ibn_sina'),
+      )
+    : OTHER_TRADITIONS;
+
+  const readable = canInterpret(dream) || analyses.length > 0 || legacyText !== null;
+
+  return (
+    <Screen edges={['bottom']} scroll contentStyle={styles.content}>
+      <DreamSummary dream={dream} />
+
+      {readable ? (
+        <>
+          <TraditionalSection
+            dream={dream}
+            saved={savedFor('turk_islam')}
+            legacyText={legacyText}
+            reduced={reduced}
+          />
+          <View style={styles.cards}>
+            <AppText variant="subtitle" accessibilityRole="header">
+              Başka bir gözle bak
+            </AppText>
+            {cards.map((tradition) => (
+              <TraditionCard
+                key={tradition.id}
+                dream={dream}
+                tradition={tradition}
+                saved={savedFor(tradition.id)}
+                featured={suggestPsychology && tradition.id === 'ibn_sina'}
+                reduced={reduced}
+              />
+            ))}
+          </View>
+          <Disclaimer text={AI_DISCLAIMER} />
+        </>
+      ) : (
+        <AppText variant="body" tone="mist">
+          {dream.input_type === 'feeling_only'
+            ? 'Sadece his kayıtları için tabir hazırlanmaz; bu da geçerli bir günlük kaydıdır.'
+            : 'Bu kayıtta tabir için yeterli metin yok.'}
+        </AppText>
+      )}
+
+      <AppButton label="Günlüğe dön" onPress={() => router.dismissTo('/archive')} />
+    </Screen>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  scroll: {
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-    paddingBottom: Spacing.six,
-  },
-  stack: {
-    gap: Spacing.five,
-    maxWidth: 560,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  trace: {
+  back: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
+  credits: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: Spacing.one,
+    gap: Spacing.one + 2,
+    paddingHorizontal: Spacing.two,
   },
-  dreamBlock: {
-    gap: Spacing.three,
-  },
-  date: {
-    textTransform: 'capitalize',
-  },
-  userContent: {
-    gap: Spacing.two,
-    padding: Spacing.three,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  narration: {
-    lineHeight: 26,
-  },
-  section: {
-    gap: Spacing.three,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-  },
-  summaryHead: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.two,
-  },
-  summaryHeadCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  summary: {
-    lineHeight: 28,
-  },
-  lensRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-  },
-  lensChip: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 40,
-    justifyContent: 'center',
-  },
-  reflection: {
-    lineHeight: 28,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
-  centerText: {
-    textAlign: 'center',
-    lineHeight: 24,
-  },
+  center: { justifyContent: 'center' },
+  centered: { textAlign: 'center' },
+  content: { paddingTop: Spacing.three },
+  cards: { gap: Spacing.three },
 });

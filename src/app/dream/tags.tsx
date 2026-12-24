@@ -12,9 +12,12 @@ import { SectionHeader } from '@/components/ui/section-header';
 import { EMOTIONS, type Emotion } from '@/constants/taxonomies';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { consentStore } from '@/lib/consent-store';
 import { clearDreamDraft, getDreamDraft, hydrateDreamDraft, type DreamDraft } from '@/lib/dream-draft';
 import { createDream } from '@/lib/dreams';
 import { hapticSuccess } from '@/lib/haptics';
+import { traditionRequests } from '@/lib/tradition-requests';
+import { useAiConsent } from '@/providers/ai-consent-provider';
 
 const INTENSITY_LABELS = ['Çok hafif', 'Hafif', 'Orta', 'Yoğun', 'Çok yoğun'] as const;
 const CLARITY_LABELS = ['Bulanık', 'Zayıf', 'Orta', 'Net', 'Çok net'] as const;
@@ -69,6 +72,7 @@ export default function TagsScreen() {
   const router = useRouter();
   const theme = useTheme();
   const ebru = useEbruTransition();
+  const consent = useAiConsent();
   const [draft, setDraft] = useState<DreamDraft | null>(() => getDreamDraft());
   const [hydrating, setHydrating] = useState(() => !getDreamDraft());
   const isFeelingOnly = draft?.inputType === 'feeling_only';
@@ -106,6 +110,8 @@ export default function TagsScreen() {
 
     setLoading(true);
     setError(null);
+    // The dream is saved whatever the answer is.
+    if (!isFeelingOnly && consent.status === 'unasked') await consent.ask();
     const covered = ebru.cover();
 
     const { data: dream, error: saveError } = await createDream({
@@ -125,6 +131,8 @@ export default function TagsScreen() {
       return;
     }
 
+    // Started under the ebru, so less of the wait is left for the next page.
+    if (consentStore.getSnapshot().status === 'granted') traditionRequests.start(dream, 'turk_islam');
     clearDreamDraft();
     void hapticSuccess();
     await covered;
@@ -141,6 +149,8 @@ export default function TagsScreen() {
       </Screen>
     );
   }
+
+  const savesOnly = isFeelingOnly || consent.status === 'refused';
 
   return (
     <Screen edges={['bottom']} scroll contentStyle={styles.content}>
@@ -211,10 +221,12 @@ export default function TagsScreen() {
       ) : null}
 
       <AppButton
-        label={isFeelingOnly ? 'Kaydet' : 'Kaydet ve yorumla'}
+        label={savesOnly ? 'Kaydet' : 'Kaydet ve yorumla'}
         loading={loading}
         disabled={loading}
-        accessibilityLabel={isFeelingOnly ? 'His kaydını kaydet' : 'Kaydet ve yoruma geç'}
+        accessibilityLabel={
+          isFeelingOnly ? 'His kaydını kaydet' : savesOnly ? 'Rüyayı kaydet' : 'Kaydet ve yoruma geç'
+        }
         onPress={() => void handleSave()}
       />
     </Screen>
