@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { DreamlessButton } from '@/components/dreamless-button';
 import { HomeScene, LAKE_EDGE_Y, SCENE_SOURCE } from '@/components/home-scene';
 import { TezhipDivider } from '@/components/tezhip-divider';
 import { MIC_SIZE_EMBEDDED, VoiceCapture } from '@/components/voice-capture';
@@ -12,6 +13,7 @@ import { Pill } from '@/components/ui/chip';
 import { Screen } from '@/components/ui/screen';
 import { CREDIT_PLACEHOLDER, MaxContentWidth, Spacing, Type } from '@/constants/theme';
 import { lastNightMoonLabel } from '@/lib/moon-phase';
+import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
 
 function greetingForHour(hour: number): string {
@@ -29,6 +31,7 @@ function firstName(displayName: string | null | undefined): string | null {
 export default function TodayScreen() {
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
+  const { user } = useAuth();
   const { profile } = useProfile();
 
   const now = new Date();
@@ -81,6 +84,8 @@ export default function TodayScreen() {
       <View style={[styles.capture, { marginTop: -captureOverlap }]}>
         <VoiceCapture onLevel={handleLevel} />
       </View>
+
+      {user ? <DreamlessButton key={user.id} userId={user.id} /> : null}
 
       <AppText variant="meta" tone="secondary" style={styles.moon}>
         {`Dün gece: ${moonLabel}`}

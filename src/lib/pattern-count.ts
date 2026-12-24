@@ -34,7 +34,6 @@ export type RecentPatterns = {
   emotions: EmotionCount[];
   /** Dreams in the 30 days before that; null when a comparison would be unfair. */
   previousCount: number | null;
-  week: { date: string; filled: boolean }[];
 };
 
 // ---------------------------------------------------------------------------
@@ -89,17 +88,105 @@ export function dayOffset(now: Date, offset: number): string {
   return dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
 }
 
+// ---------------------------------------------------------------------------
+// Night string (streak)
+// ---------------------------------------------------------------------------
+
+export type NightKind = 'dream' | 'dreamless' | 'empty';
+
+export type NightString = {
+  /** Consecutive nights up to today, or up to yesterday while today is still empty. */
+  streak: number;
+  /** Last seven days, oldest first; the last one is today. */
+  week: { date: string; kind: NightKind }[];
+};
+
+const WEEK = 7;
+
+/** The only streak rule in the app. `entryDates` covers dreams and feeling-only entries. */
+export function nightString(input: {
+  now: Date;
+  entryDates: Iterable<string>;
+  dreamlessDates: Iterable<string>;
+}): NightString {
+  const { now } = input;
+  const entries = new Set(input.entryDates);
+  const dreamless = new Set(input.dreamlessDates);
+  // A dream on the same day wins over a dreamless mark.
+  const kindOf = (date: string): NightKind =>
+    entries.has(date) ? 'dream' : dreamless.has(date) ? 'dreamless' : 'empty';
+
+  const newest = kindOf(dayOffset(now, 0)) === 'empty' ? -1 : 0;
+  let streak = 0;
+  while (kindOf(dayOffset(now, newest - streak)) !== 'empty') streak += 1;
+
+  const week = Array.from({ length: WEEK }, (_, i) => {
+    const date = dayOffset(now, i + 1 - WEEK);
+    return { date, kind: kindOf(date) };
+  });
+  return { streak, week };
+}
+
+/** Up to `limit` dates strictly before `before`, newest first. Repeats are fine. */
+export type DatePager = (before: string, limit: number) => Promise<string[]>;
+
+/** Stays under Supabase's default cap of 1000 rows per request. */
+const PAGE_SIZE = 500;
+
 /**
- * Covers both 30-day windows and the range the streak has always used
- * (start of last month to end of this month).
+ * Pages back from today only as far as the streak reaches, so a long history
+ * neither cuts the streak short nor gets downloaded for nothing.
  */
-export function queryRange(now: Date): { start: string; end: string } {
-  const windows = dayOffset(now, 1 - 2 * WINDOW_DAYS);
-  const lastMonth = dayKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-  return {
-    start: windows < lastMonth ? windows : lastMonth,
-    end: dayKey(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
-  };
+export async function loadNightString(input: {
+  now: Date;
+  entries: DatePager;
+  dreamless: DatePager;
+  pageSize?: number;
+}): Promise<NightString> {
+  const { now, pageSize = PAGE_SIZE } = input;
+  const tomorrow = dayOffset(now, 1);
+  /** `known`: every date from here on is loaded; null once the source has no more. */
+  const source = (pager: DatePager) => ({ pager, dates: [] as string[], known: tomorrow as string | null });
+  const entries = source(input.entries);
+  const dreamless = source(input.dreamless);
+
+  for (;;) {
+    const result = nightString({
+      now,
+      entryDates: entries.dates,
+      dreamlessDates: dreamless.dates,
+    });
+    const todayEmpty = result.week[WEEK - 1].kind === 'empty';
+    const gap = dayOffset(now, -result.streak - (todayEmpty ? 1 : 0));
+    const needed = gap < result.week[0].date ? gap : result.week[0].date;
+    const pending = [entries, dreamless].filter((s) => s.known !== null && s.known > needed);
+    if (pending.length === 0) return result;
+
+    await Promise.all(
+      pending.map(async (s) => {
+        const page = await s.pager(s.known ?? tomorrow, pageSize);
+        s.dates.push(...page);
+        s.known = page.length < pageSize ? null : page[page.length - 1];
+      }),
+    );
+  }
+}
+
+export function streakTitle(streak: number): string {
+  return streak > 0 ? `${streak} gecelik dizi` : 'Dizin bu gece başlayabilir';
+}
+
+/** One sentence for screen readers. */
+export function nightStringLabel({ streak, week }: NightString): string {
+  const count = (kind: NightKind) => week.filter((d) => d.kind === kind).length;
+  const parts = [
+    { n: count('dream'), name: 'rüya' },
+    { n: count('dreamless'), name: 'rüyasız gece' },
+  ]
+    .filter(({ n }) => n > 0)
+    .map(({ n, name }) => `${inCount(n)} ${name}`);
+  const summary = parts.length > 0 ? `Son 7 günün ${parts.join(', ')}.` : 'Son 7 günde kayıt yok.';
+  return `${streakTitle(streak)}. ${summary}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -180,12 +267,6 @@ export function buildRecentPatterns(input: {
   const comparable =
     firstEntryDate !== null && firstEntryDate <= dayOffset(now, -2 * WINDOW_DAYS) && previous > 0;
 
-  const entryDays = new Set(dreams.map((d) => d.dream_date));
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const date = dayOffset(now, i - 6);
-    return { date, filled: entryDays.has(date) };
-  });
-
   return {
     dreamCount: recentDreams.length,
     interpretedCount,
@@ -193,7 +274,6 @@ export function buildRecentPatterns(input: {
     symbols: countSymbols(recentAnalyses, emotionNames),
     emotions: countEmotions(recent),
     previousCount: comparable ? previous : null,
-    week,
   };
 }
 
@@ -271,11 +351,6 @@ export function featured(patterns: RecentPatterns): Featured {
 export function comparisonLine(patterns: RecentPatterns): string | null {
   if (patterns.previousCount === null) return null;
   return `Önceki 30 günde ${patterns.previousCount} rüya yazmıştın, son 30 günde ${patterns.dreamCount}.`;
-}
-
-export function weekLabel(week: RecentPatterns['week']): string {
-  const filled = week.filter((d) => d.filled).length;
-  return filled === 0 ? 'Son 7 günde kayıt yok' : `Son 7 günün ${inCount(filled)} kayıt var`;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,12 +1,15 @@
 import { EMOTIONS } from '@/constants/taxonomies';
-import { computeStreak, type DreamRow } from '@/lib/dreams';
+import { dreamlessPager } from '@/lib/dreamless';
+import type { DreamRow } from '@/lib/dreams';
 import {
   buildRecentPatterns,
   countSymbols,
   dayOffset,
+  loadNightString,
   MIN_DREAMS,
-  queryRange,
   WINDOW_DAYS,
+  type DatePager,
+  type NightString,
   type PatternAnalysis,
   type RecentPatterns,
 } from '@/lib/pattern-count';
@@ -17,8 +20,7 @@ const SNAPSHOT_SYMBOLS = 8;
 
 export type PatternsData = {
   patterns: RecentPatterns;
-  streak: number;
-  /** Every entry in the queried range; symbol sheets look their dreams up here. */
+  /** Every entry in the last 60 days; symbol sheets look their dreams up here. */
   dreams: DreamRow[];
 };
 
@@ -31,17 +33,16 @@ async function fetchAnalyses(dreamIds: string[]) {
   return { data: (data ?? []) as PatternAnalysis[], error };
 }
 
-/** Everything the Patterns screen shows: the last 30 days, plus the streak. */
+/** Counts for the last 30 days; the 30 before that are only for the comparison line. */
 export async function fetchRecentPatterns(
   now: Date,
 ): Promise<{ data: PatternsData | null; error: string | null }> {
-  const range = queryRange(now);
   const [entries, first] = await Promise.all([
     supabase
       .from('dreams')
       .select('*')
-      .gte('dream_date', range.start)
-      .lte('dream_date', range.end)
+      .gte('dream_date', dayOffset(now, 1 - 2 * WINDOW_DAYS))
+      .lte('dream_date', dayOffset(now, 0))
       .order('dream_date', { ascending: false }),
     supabase.from('dreams').select('dream_date').order('dream_date', { ascending: true }).limit(1),
   ]);
@@ -71,11 +72,38 @@ export async function fetchRecentPatterns(
         firstEntryDate: first.data?.[0]?.dream_date ?? null,
         emotionNames: EMOTIONS,
       }),
-      streak: computeStreak(dreams.map((d) => d.dream_date)),
       dreams,
     },
     error: null,
   };
+}
+
+function entryPager(userId: string): DatePager {
+  return async (before, limit) => {
+    const { data, error } = await supabase
+      .from('dreams')
+      .select('dream_date')
+      .eq('user_id', userId)
+      .lt('dream_date', before)
+      .order('dream_date', { ascending: false })
+      .limit(limit);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => String(row.dream_date));
+  };
+}
+
+/** Streak and last seven days; null when it could not be loaded. */
+export async function fetchNightString(now: Date, userId: string): Promise<NightString | null> {
+  try {
+    return await loadNightString({
+      now,
+      entries: entryPager(userId),
+      dreamless: dreamlessPager(userId),
+    });
+  } catch (error) {
+    console.error('night string', error instanceof Error ? error.message : error);
+    return null;
+  }
 }
 
 export type PatternsSnapshot = {

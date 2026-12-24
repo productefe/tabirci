@@ -36,6 +36,17 @@ function todayIsoDate(): string {
   return `${year}-${month}-${day}`;
 }
 
+type EntryListener = (dreamDate: string) => void;
+const entryListeners = new Set<EntryListener>();
+
+/** Runs after every saved entry, so screens still mounted underneath can react. */
+export function onEntryCreated(listener: EntryListener): () => void {
+  entryListeners.add(listener);
+  return () => {
+    entryListeners.delete(listener);
+  };
+}
+
 export async function createDream(input: CreateDreamInput): Promise<{ data: DreamRow | null; error: Error | null }> {
   const {
     data: { user },
@@ -67,7 +78,9 @@ export async function createDream(input: CreateDreamInput): Promise<{ data: Drea
     return { data: null, error: new Error(error.message) };
   }
 
-  return { data: data as DreamRow, error: null };
+  const dream = data as DreamRow;
+  entryListeners.forEach((listener) => listener(dream.dream_date));
+  return { data: dream, error: null };
 }
 
 export async function fetchDreamsForMonth(year: number, monthIndex: number): Promise<DreamRow[]> {
@@ -120,38 +133,6 @@ export async function fetchRecentDream(limit = 1): Promise<DreamRow[]> {
   }
 
   return (data as DreamRow[]) ?? [];
-}
-
-export function computeStreak(dreamDates: string[]): number {
-  if (dreamDates.length === 0) {
-    return 0;
-  }
-
-  const unique = [...new Set(dreamDates)].sort().reverse();
-  const today = todayIsoDate();
-  const yesterday = (() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  })();
-
-  if (unique[0] !== today && unique[0] !== yesterday) {
-    return 0;
-  }
-
-  let streak = 1;
-  let cursor = new Date(unique[0] + 'T12:00:00');
-
-  for (let i = 1; i < unique.length; i += 1) {
-    cursor.setDate(cursor.getDate() - 1);
-    const expected = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
-    if (unique[i] !== expected) {
-      break;
-    }
-    streak += 1;
-  }
-
-  return streak;
 }
 
 export async function uploadDreamAudio(localUri: string, userId: string): Promise<{ path: string; error: Error | null }> {

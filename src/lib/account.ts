@@ -4,6 +4,7 @@ export type ExportPayload = {
   exported_at: string;
   profile: unknown;
   dreams: unknown[];
+  dreamless_nights: unknown[];
   dream_symbols: unknown[];
   dream_themes: unknown[];
   interpretations: unknown[];
@@ -36,6 +37,15 @@ export async function exportUserData(): Promise<{ data: ExportPayload | null; er
     .order('dream_date', { ascending: false });
   if (dreamsError) {
     return { data: null, error: new Error(dreamsError.message) };
+  }
+
+  const { data: dreamlessNights, error: dreamlessError } = await supabase
+    .from('dreamless_nights')
+    .select('*')
+    .eq('user_id', user.id)
+    .order('night_date', { ascending: false });
+  if (dreamlessError) {
+    return { data: null, error: new Error(dreamlessError.message) };
   }
 
   const dreamIds = (dreams ?? []).map((d) => d.id);
@@ -81,6 +91,7 @@ export async function exportUserData(): Promise<{ data: ExportPayload | null; er
       exported_at: new Date().toISOString(),
       profile,
       dreams: dreams ?? [],
+      dreamless_nights: dreamlessNights ?? [],
       dream_symbols,
       dream_themes,
       interpretations,

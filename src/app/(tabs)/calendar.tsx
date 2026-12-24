@@ -22,7 +22,9 @@ import {
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { dreamEmotionLabel, dreamPreview, dreamTitle } from '@/lib/dream-display';
+import { fetchDreamlessDates } from '@/lib/dreamless';
 import { fetchDreamsForMonth, type DreamRow } from '@/lib/dreams';
+import { useAuth } from '@/providers/auth-provider';
 
 const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const CELL_GAP = 4;
@@ -104,11 +106,13 @@ function MonthArrow({
 export default function CalendarScreen() {
   const router = useRouter();
   const theme = useTheme();
+  const userId = useAuth().user?.id;
   const { width: windowWidth } = useWindowDimensions();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getMonth());
   const [dreams, setDreams] = useState<DreamRow[]>([]);
+  const [dreamless, setDreamless] = useState<ReadonlySet<string>>(new Set());
   const todayKey = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
   const [selectedKey, setSelectedKey] = useState<string | null>(todayKey);
 
@@ -117,10 +121,26 @@ export default function CalendarScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      let cancelled = false;
       void (async () => {
-        setDreams(await fetchDreamsForMonth(year, monthIndex));
+        const nights = userId
+          ? fetchDreamlessDates(
+              userId,
+              dayKey(year, monthIndex, 1),
+              dayKey(year, monthIndex, new Date(year, monthIndex + 1, 0).getDate()),
+            )
+          : [];
+        const entries = await fetchDreamsForMonth(year, monthIndex);
+        if (cancelled) return;
+        setDreams(entries);
+        // After the dreams, so a pearl never flashes on a day that has one.
+        const dates = await nights;
+        if (!cancelled) setDreamless(new Set(dates));
       })();
-    }, [year, monthIndex, setDreams]),
+      return () => {
+        cancelled = true;
+      };
+    }, [year, monthIndex, userId, setDreams, setDreamless]),
   );
 
   const markers = useMemo(() => {
@@ -165,6 +185,8 @@ export default function CalendarScreen() {
     if (!selectedKey) return [];
     return dreams.filter((d) => d.dream_date === selectedKey);
   }, [dreams, selectedKey]);
+
+  const selectedDreamless = selectedKey !== null && dreamless.has(selectedKey);
 
   function shiftMonth(delta: number) {
     const next = new Date(year, monthIndex + delta, 1);
@@ -221,6 +243,7 @@ export default function CalendarScreen() {
               isToday={cell.key === todayKey}
               selected={cell.key === selectedKey}
               marker={markers.get(cell.key)}
+              dreamless={dreamless.has(cell.key)}
               onPress={() => setSelectedKey(cell.key)}
             />
           );
@@ -248,11 +271,13 @@ export default function CalendarScreen() {
             {selectedDreams.length === 0 ? (
               <View style={styles.empty} accessibilityRole="summary">
                 <AppText variant="body" tone="mist">
-                  Bu günde kayıt yok.
+                  {selectedDreamless ? 'Rüyasız bir gece.' : 'Bu günde kayıt yok.'}
                 </AppText>
-                <AppText variant="caption" tone="mist">
-                  Rüya veya his eklediğinde burada görünür.
-                </AppText>
+                {selectedDreamless ? null : (
+                  <AppText variant="caption" tone="mist">
+                    Rüya veya his eklediğinde burada görünür.
+                  </AppText>
+                )}
               </View>
             ) : (
               <View>

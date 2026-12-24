@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Pearl } from '@/components/pearl';
 import { WatercolorWash } from '@/components/watercolor-wash';
 import { AppText } from '@/components/ui/app-text';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
@@ -20,15 +21,18 @@ type CalendarDayCellProps = {
   size: number;
   isToday?: boolean;
   marker?: CalendarDayMarker | null;
+  /** Marked as a dreamless night; an entry on the same day hides it. */
+  dreamless?: boolean;
   selected?: boolean;
   disabled?: boolean;
   onPress?: () => void;
 };
 
 const WASH_OPACITY = 0.22;
+const PEARL = 8;
 
-function markerSummary(marker?: CalendarDayMarker | null): string {
-  if (!marker) return 'kayıt yok';
+function markerSummary(marker?: CalendarDayMarker | null, dreamless?: boolean): string {
+  if (!marker) return dreamless ? 'rüyasız gece' : 'kayıt yok';
   const parts: string[] = [];
   if (marker.isNightmare) parts.push('kâbus');
   else if (marker.isFeelingOnly) parts.push('sadece his');
@@ -44,6 +48,7 @@ export function CalendarDayCell({
   size,
   isToday,
   marker,
+  dreamless,
   selected,
   disabled,
   onPress,
@@ -57,7 +62,7 @@ export function CalendarDayCell({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Gün ${day}, ${markerSummary(marker)}${isToday ? ', bugün' : ''}`}
+      accessibilityLabel={`Gün ${day}, ${markerSummary(marker, dreamless)}${isToday ? ', bugün' : ''}`}
       accessibilityState={{ disabled: isDisabled, selected: Boolean(selected) }}
       disabled={isDisabled}
       hitSlop={HIT_SLOP}
@@ -92,6 +97,11 @@ export function CalendarDayCell({
           {day}
         </AppText>
       </View>
+      {dreamless && !marker ? (
+        <View style={styles.pearl} pointerEvents="none">
+          <Pearl kind="dreamless" size={PEARL} />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -110,6 +120,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pearl: { position: 'absolute', bottom: 0 },
   disc: {
     borderRadius: Radius.full,
     borderWidth: Border.hairline,

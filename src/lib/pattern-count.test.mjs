@@ -12,10 +12,12 @@ import {
   emotionSegments,
   featured,
   inCount,
-  queryRange,
+  loadNightString,
+  nightString,
+  nightStringLabel,
   repeatingSymbols,
+  streakTitle,
   symbolKey,
-  weekLabel,
 } from './pattern-count.ts';
 
 const EMOTIONS = ['korku', 'kaygı', 'huzur', 'mutluluk', 'kafa karışıklığı'];
@@ -108,20 +110,6 @@ test('31 Aralık → 1 Ocak geçişinde ekran sıfırlanmaz', () => {
   assert.equal(a.dreamCount, 3);
   assert.equal(b.dreamCount, 3);
   assert.equal(featured(a).sentence, featured(b).sentence);
-  assert.deepEqual(b.week.map((d) => d.filled), [false, false, true, false, false, true, false]);
-});
-
-test('sorgu iki pencereyi ve serinin eski aralığını kapsar', () => {
-  assert.deepEqual(queryRange(new Date(2027, 2, 1)), { start: '2027-01-01', end: '2027-03-31' });
-  for (let i = 0; i < 800; i += 1) {
-    const now = new Date(2026, 0, 1 + i, 12);
-    const { start, end } = queryRange(now);
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const oldStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    assert.ok(start <= dayOffset(now, -59));
-    assert.ok(start <= dayOffset(oldStart, 0));
-    assert.ok(end >= dayOffset(now, 0) && end.startsWith(`${now.getFullYear()}-${month}`));
-  }
 });
 
 test('yorumlanmamış rüyalar orana girmez, ayrıca söylenir', () => {
@@ -149,7 +137,7 @@ test('hiç yorum yoksa kart yönlendirir, duygular kalır', () => {
   assert.equal(result.emotions[0].count, 3);
 });
 
-test('sadece his kayıtları yalnızca aylarda ve duygularda sayılır', () => {
+test('sadece his kayıtları rüya sayısına girmez, duygularda sayılır', () => {
   const dreams = [
     dream('r1', 3, { emotion: 'korku' }),
     dream('r2', 4, { emotion: 'korku' }),
@@ -164,8 +152,6 @@ test('sadece his kayıtları yalnızca aylarda ve duygularda sayılır', () => {
   assert.equal(result.symbols[0].count, 1);
   assert.equal(result.previousCount, null);
   assert.deepEqual(result.emotions.map((e) => [e.key, e.count]), [['korku', 2], ['huzur', 1]]);
-  assert.equal(result.week[6].filled, true);
-  assert.equal(weekLabel(result.week), "Son 7 günün 3'ünde kayıt var");
 });
 
 test('karşılaştırma ilk kayıt en az 60 gün önceyse görünür', () => {
@@ -230,4 +216,115 @@ test('duygu şeridi en fazla 6 dilim, toplam korunur, renkler ayrışır', () =>
   assert.equal(segments[5].label, 'Diğer');
   assert.equal(segments.reduce((sum, s) => sum + s.count, 0), 45);
   assert.deepEqual(distinctColors(['x', 'x', 'y', 'x'], ['x', 'y', 'z', 'w']), ['x', 'y', 'z', 'w']);
+});
+
+// --- Night string -----------------------------------------------------------
+
+const days = (now, ...offsets) => offsets.map((n) => dayOffset(now, -n));
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const string = (entries, dreamless = [], now = NOW) =>
+  nightString({ now, entryDates: days(now, ...entries), dreamlessDates: days(now, ...dreamless) });
+const kinds = ({ week }) => week.map((d) => d.kind);
+
+test('dizi ay ve yıl geçişinde kesilmez', () => {
+  assert.equal(string([0, 1, 2], [], new Date(2027, 0, 1, 0, 1)).streak, 3);
+  assert.equal(string([0, 2], [1, 3], new Date(2027, 2, 2)).streak, 4);
+  assert.equal(string(range(0, 3), [], new Date(2028, 2, 1)).streak, 4);
+  const newYear = nightString({
+    now: new Date(2027, 0, 1, 9),
+    entryDates: ['2026-12-30', '2027-01-01'],
+    dreamlessDates: ['2026-12-31'],
+  });
+  assert.equal(newYear.streak, 3);
+});
+
+test('bugün boşsa dün biten dizi gösterilir', () => {
+  assert.equal(string([1, 2], [3]).streak, 3);
+  assert.equal(kinds(string([1, 2], [3])).at(-1), 'empty');
+  assert.equal(string([2, 3]).streak, 0);
+  assert.equal(string([]).streak, 0);
+});
+
+test('aynı gün iki kayıt bir kez sayılır, rüya önceliklidir', () => {
+  const result = string([0, 0, 1], [0, 1, 2]);
+  assert.equal(result.streak, 3);
+  assert.deepEqual(kinds(result), ['empty', 'empty', 'empty', 'empty', 'dreamless', 'dream', 'dream']);
+});
+
+test('geri alma diziyi önceki hâline döndürür', () => {
+  const before = string([1, 2]);
+  const marked = string([1, 2], [0]);
+  assert.equal(marked.streak, 3);
+  assert.equal(kinds(marked).at(-1), 'dreamless');
+  assert.deepEqual(string([1, 2], []), before);
+  assert.equal(before.streak, 2);
+});
+
+test('ekran okuyucu tek cümle duyar', () => {
+  assert.equal(
+    nightStringLabel(string([0, 2, 5], [1])),
+    "3 gecelik dizi. Son 7 günün 3'ünde rüya, 1'inde rüyasız gece.",
+  );
+  assert.equal(nightStringLabel(string([0])), "1 gecelik dizi. Son 7 günün 1'inde rüya.");
+  assert.equal(nightStringLabel(string([])), 'Dizin bu gece başlayabilir. Son 7 günde kayıt yok.');
+  assert.equal(streakTitle(0), 'Dizin bu gece başlayabilir');
+});
+
+/** Behaves like the API: newest first, never more than 1000 rows per request. */
+function fakeTable(dates) {
+  const rows = [...dates].sort().reverse();
+  const calls = [];
+  const pager = async (before, limit) => {
+    calls.push(before);
+    return rows.filter((date) => date < before).slice(0, Math.min(limit, 1000));
+  };
+  return { pager, calls };
+}
+async function load(entryDates, dreamlessDates = [], pageSize = undefined) {
+  const entries = fakeTable(entryDates);
+  const dreamless = fakeTable(dreamlessDates);
+  const result = await loadNightString({
+    now: NOW,
+    entries: entries.pager,
+    dreamless: dreamless.pager,
+    pageSize,
+  });
+  return { result, calls: entries.calls.length, dreamlessCalls: dreamless.calls.length };
+}
+
+test("1000'den fazla kayıtta dizi sayfa sınırında kesilmez", async () => {
+  const long = days(NOW, ...range(0, 2499));
+  assert.equal((await load(long)).result.streak, 2500);
+  assert.equal((await load(long, [], 1000)).result.streak, 2500);
+
+  // Several entries per day, with a page boundary in the middle of a day.
+  const triple = days(NOW, ...range(0, 1199)).flatMap((d) => [d, d, d]);
+  assert.equal((await load(triple)).result.streak, 1200);
+
+  // Alternating tables: each holds only half of the streak.
+  const even = days(NOW, ...range(0, 2399).filter((n) => n % 2 === 0));
+  const odd = days(NOW, ...range(0, 2399).filter((n) => n % 2 === 1));
+  assert.equal((await load(even, odd)).result.streak, 2400);
+});
+
+test('dizi kırılınca daha eski sayfalar çekilmez', async () => {
+  const history = range(20, 3000);
+  const short = await load(days(NOW, ...range(0, 9), ...history));
+  assert.deepEqual([short.result.streak, short.calls], [10, 1]);
+  const none = await load(days(NOW, ...history));
+  assert.deepEqual([none.result.streak, none.calls], [0, 1]);
+  const middle = await load(days(NOW, ...range(0, 699), ...range(720, 3000)));
+  assert.deepEqual([middle.result.streak, middle.calls, middle.dreamlessCalls], [700, 2, 1]);
+});
+
+test('sayfalı sonuç, bütün kayıtlarla hesaplanan diziyle aynıdır', async () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 300; i += 1) {
+    const pick = (chance) => days(NOW, ...range(0, 40).filter(() => random() < chance));
+    const entries = pick(0.7).flatMap((d) => (random() < 0.3 ? [d, d, d] : [d]));
+    const dreamless = pick(0.6);
+    const { result } = await load(entries, dreamless, 1 + Math.floor(random() * 6));
+    assert.deepEqual(result, nightString({ now: NOW, entryDates: entries, dreamlessDates: dreamless }));
+  }
 });

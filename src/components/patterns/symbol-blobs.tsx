@@ -18,13 +18,15 @@ import { Motion } from '@/constants/motion';
 import { Colors, EmotionWash, Spacing } from '@/constants/theme';
 import { blobLayout, type BlobCell, type BlobRow, type SymbolCount } from '@/lib/pattern-count';
 
+const LILAC = EmotionWash.huzur;
+/** A wide pale wash and the pigment that settles in it. Dark purple dries to grey on cream. */
 const BLOB_COLORS = [
-  Colors.primary,
-  EmotionWash.huzur,
-  Colors.gold,
-  Colors.secondary,
-  EmotionWash.nightmare,
+  { wash: LILAC, pigment: LILAC },
+  { wash: Colors.secondary, pigment: LILAC },
+  { wash: LILAC, pigment: Colors.secondary },
 ];
+/** A lone symbol sits on the left with its name beside it. */
+const SINGLE_WIDTH = 120;
 const START_SCALE = 0.55;
 
 /** The blobs spread once per app session, not on every visit to the tab. */
@@ -40,13 +42,13 @@ function Blob({
   progress: SharedValue<number>;
 }) {
   const { cx, cy, r } = cell;
-  const color = BLOB_COLORS[cell.index % BLOB_COLORS.length];
+  const { wash, pigment } = BLOB_COLORS[cell.index % BLOB_COLORS.length];
   const paths = useMemo(() => {
     const random = makeRandom(hashSeed(symbolKey));
-    const wash = blobPath(cx, cy, r * 0.96, random, 10, 0.16);
-    const drift = () => (random() - 0.5) * r * 0.3;
-    const pool = blobPath(cx + drift(), cy + drift(), r * 0.62, random, 8, 0.28);
-    return { wash, pool };
+    const outer = blobPath(cx, cy, r * 0.98, random, 13, 0.24);
+    const drift = () => (random() - 0.5) * r * 0.36;
+    const pool = blobPath(cx + drift(), cy + drift(), r * 0.68, random, 9, 0.36);
+    return { outer, pool };
   }, [cx, cy, r, symbolKey]);
   const transform = useDerivedValue(() => [
     { scale: START_SCALE + (1 - START_SCALE) * progress.value },
@@ -54,15 +56,15 @@ function Blob({
 
   return (
     <Group origin={vec(cx, cy)} transform={transform} opacity={progress}>
-      <Path path={paths.wash} color={color} opacity={0.3}>
-        <BlurMask blur={2} style="normal" />
+      <Path path={paths.outer} color={wash} opacity={0.38}>
+        <BlurMask blur={1.6} style="normal" />
       </Path>
-      <Path path={paths.pool} color={color} opacity={0.26}>
-        <BlurMask blur={r * 0.16} style="normal" />
+      <Path path={paths.pool} color={pigment} opacity={0.42}>
+        <BlurMask blur={r * 0.12} style="normal" />
       </Path>
       {/* Pigment gathers where the wash dries. */}
-      <Path path={paths.wash} color={color} opacity={0.32} style="stroke" strokeWidth={1.2}>
-        <BlurMask blur={0.8} style="normal" />
+      <Path path={paths.outer} color={wash} opacity={0.35} style="stroke" strokeWidth={1.4}>
+        <BlurMask blur={1} style="normal" />
       </Path>
     </Group>
   );
@@ -73,9 +75,9 @@ function PlainBlobs({ row, symbols }: { row: BlobRow; symbols: SymbolCount[] }) 
     <View key={symbols[index].key} style={[styles.plain, { left: cx - r, top: cy - r }]}>
       <WatercolorWash
         size={r * 2}
-        color={BLOB_COLORS[index % BLOB_COLORS.length]}
+        color={BLOB_COLORS[index % BLOB_COLORS.length].wash}
         seed={symbols[index].key}
-        opacity={0.35}
+        opacity={0.5}
       />
     </View>
   ));
@@ -89,9 +91,11 @@ type SymbolBlobsProps = {
 };
 
 export function SymbolBlobs({ symbols, width, onPress }: SymbolBlobsProps) {
+  const single = symbols.length === 1;
+  const drawn = single ? SINGLE_WIDTH : width;
   const rows = useMemo(
-    () => blobLayout(symbols.map((s) => s.count), width),
-    [symbols, width],
+    () => blobLayout(symbols.map((s) => s.count), drawn),
+    [symbols, drawn],
   );
   const progress = useSharedValue(hasSpread ? 1 : 0);
 
@@ -116,9 +120,9 @@ export function SymbolBlobs({ symbols, width, onPress }: SymbolBlobsProps) {
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[styles.drawing, { width, height: row.height }]}>
+            style={[styles.drawing, { width: drawn, height: row.height }]}>
             <DrawingGuard fallback={<PlainBlobs row={row} symbols={symbols} />}>
-              <Canvas style={{ width, height: row.height }}>
+              <Canvas style={{ width: drawn, height: row.height }}>
                 {row.cells.map((cell) => (
                   <Blob
                     key={symbols[cell.index].key}
@@ -141,17 +145,15 @@ export function SymbolBlobs({ symbols, width, onPress }: SymbolBlobsProps) {
                   accessibilityHint="Bu sembolün geçtiği rüyaları açar"
                   onPress={() => onPress(symbol)}
                   style={({ pressed }) => [
-                    styles.cell,
-                    {
-                      width: row.cellWidth,
-                      paddingTop: row.height + Spacing.one,
-                      opacity: pressed ? 0.6 : 1,
-                    },
+                    single
+                      ? [styles.beside, { width, minHeight: row.height }]
+                      : [styles.cell, { width: row.cellWidth, paddingTop: row.height + Spacing.one }],
+                    { opacity: pressed ? 0.6 : 1 },
                   ]}>
-                  <AppText variant="bodyBold" numberOfLines={2} style={styles.centered}>
+                  <AppText variant="bodyBold" numberOfLines={2} style={single ? null : styles.centered}>
                     {symbol.label}
                   </AppText>
-                  <AppText variant="meta" tone="mist" style={styles.centered}>
+                  <AppText variant="meta" tone="mist" style={single ? null : styles.centered}>
                     {symbol.count} rüyada
                   </AppText>
                 </Pressable>
@@ -170,5 +172,6 @@ const styles = StyleSheet.create({
   plain: { position: 'absolute' },
   cells: { flexDirection: 'row' },
   cell: { minHeight: MIN_TOUCH, alignItems: 'center', paddingHorizontal: Spacing.one },
+  beside: { justifyContent: 'center', paddingLeft: SINGLE_WIDTH + Spacing.three },
   centered: { textAlign: 'center' },
 });

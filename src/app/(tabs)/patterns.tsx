@@ -1,12 +1,12 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { BottomSheet } from '@/components/patterns/bottom-sheet';
 import { EmotionEbru } from '@/components/patterns/emotion-ebru';
 import { FeaturedCard } from '@/components/patterns/featured-card';
+import { PearlString } from '@/components/patterns/pearl-string';
 import { SymbolBlobs } from '@/components/patterns/symbol-blobs';
-import { WeekMoons } from '@/components/patterns/week-moons';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { DreamListItem } from '@/components/ui/dream-list-item';
@@ -17,6 +17,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { SectionHeader } from '@/components/ui/section-header';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useFocusRefresh } from '@/hooks/use-focus-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { dreamEmotionLabel, dreamPreview, dreamTitle } from '@/lib/dream-display';
 import {
@@ -25,10 +26,12 @@ import {
   featured,
   MIN_DREAMS,
   repeatingSymbols,
+  type NightString,
   type SymbolCount,
 } from '@/lib/pattern-count';
 import { claimNewPatternInsight } from '@/lib/pattern-insight-seen';
-import { fetchRecentPatterns, type PatternsData } from '@/lib/patterns';
+import { fetchNightString, fetchRecentPatterns, type PatternsData } from '@/lib/patterns';
+import { useAuth } from '@/providers/auth-provider';
 
 type Sheet = { kind: 'symbol'; symbol: SymbolCount } | { kind: 'all' } | { kind: 'method' };
 
@@ -36,7 +39,8 @@ const METHOD = [
   'Sayılar bugün dahil son 30 günden ve yalnızca senin kayıtlarından gelir. Başka kullanıcıların verisi karışmaz.',
   'Semboller, yorumlattığın rüyalardaki eşleşmelerden sayılır. Bir sembol aynı rüyanın birden çok yorumunda geçse de o rüya için bir kez sayılır. Listede en az 2 rüyada geçenler görünür.',
   'Duygu şeridi, seçtiğin duygu etiketlerinin sayısına göre bölünür. Her kayıtta tek bir ana duygu vardır.',
-  '“Sadece his” kayıtları son 7 günde, seride ve duygularda sayılır; rüya sayısına girmez.',
+  'Dizide rüya, “sadece his” veya rüyasız gece olan her gün bir inci sayılır. Bugün henüz boşsa dizi bozulmaz.',
+  '“Sadece his” kayıtları dizide ve duygularda sayılır; rüya sayısına girmez. Rüyasız geceler yalnızca dizide sayılır; rüya sayısını, sembolleri ve duyguları etkilemez.',
   'Bu özet teşhis veya klinik yorum değildir.',
 ];
 
@@ -54,31 +58,43 @@ function dateColumn(date: string): { day: string; month: string } {
   return { day: String(d), month };
 }
 
+/** Keyed by account, so one user's numbers never show under another. */
 export default function PatternsScreen() {
+  const { user } = useAuth();
+  return user ? <Patterns key={user.id} userId={user.id} /> : null;
+}
+
+function Patterns({ userId }: { userId: string }) {
   const router = useRouter();
   const theme = useTheme();
   const window = useWindowDimensions();
   const width = Math.min(window.width - 2 * Spacing.four, MaxContentWidth);
 
   const [data, setData] = useState<PatternsData | null>(null);
+  const [nights, setNights] = useState<NightString | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The sheet keeps its content while it fades out, so visibility is separate.
   const [sheet, setSheet] = useState<Sheet>({ kind: 'method' });
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    latest.current += 1;
+    const started = latest.current;
     setError(null);
-    const result = await fetchRecentPatterns(new Date());
+    const now = new Date();
+    const [result, string] = await Promise.all([
+      fetchRecentPatterns(now),
+      fetchNightString(now, userId),
+    ]);
+    if (started !== latest.current) return;
     // A failed refresh keeps the last good numbers on screen.
     if (result.data) setData(result.data);
+    if (string) setNights(string);
     setError(result.error);
-  }, []);
+  }, [userId]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
+  useFocusRefresh(load);
 
   const enough = data !== null && data.patterns.dreamCount >= MIN_DREAMS;
   const card = useMemo(() => (data && enough ? featured(data.patterns) : null), [data, enough]);
@@ -166,7 +182,7 @@ export default function PatternsScreen() {
         )
       ) : (
         <View style={styles.stack}>
-          <WeekMoons week={data.patterns.week} streak={data.streak} />
+          <PearlString nights={nights} userId={userId} width={width} />
 
           {card ? (
             <>
