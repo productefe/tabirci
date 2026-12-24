@@ -36,19 +36,3 @@ export const THEMES = [
 ] as const;
 
 export type Theme = (typeof THEMES)[number];
-
-export const INTERPRETATION_PREFERENCES = [
-  'traditional',
-  'psychological',
-  'balanced',
-  'patterns',
-] as const;
-
-export type InterpretationPreference = (typeof INTERPRETATION_PREFERENCES)[number];
-
-export const INTERPRETATION_PREFERENCE_LABELS: Record<InterpretationPreference, string> = {
-  traditional: 'Geleneksel',
-  psychological: 'Psikolojik',
-  balanced: 'Dengeli',
-  patterns: 'Desen odaklı',
-};

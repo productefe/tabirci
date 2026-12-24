@@ -1,5 +1,5 @@
 import { usePreventRemove, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -30,7 +30,7 @@ export default function TranscriptScreen() {
   const [text, setText] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(() => getDreamDraft()?.inputType === 'voice');
-  const initialRef = useRef(initial);
+  const [savedText, setSavedText] = useState(initial);
   const [allowLeave, setAllowLeave] = useState(false);
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export default function TranscriptScreen() {
       if (hydrated?.inputType === 'voice') {
         const next = hydrated.editedTranscript ?? hydrated.transcript ?? '';
         setText((current) => (current.trim() ? current : next));
-        initialRef.current = next;
+        setSavedText(next);
         setReady(true);
         return;
       }
@@ -54,7 +54,7 @@ export default function TranscriptScreen() {
   }, [router]);
 
   usePreventRemove(
-    text.trim() !== initialRef.current.trim() && !allowLeave,
+    text.trim() !== savedText.trim() && !allowLeave,
     ({ repeat }) => {
       Alert.alert('Düzenlemeyi bırak', 'Değişiklikler kaydedilmedi. Çıkmak istediğine emin misin?', [
         { text: 'Kal', style: 'cancel' },

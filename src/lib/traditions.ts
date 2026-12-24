@@ -32,11 +32,11 @@ export type DreamTraditionAnalysis = {
   created_at: string;
 };
 
-export const TRADITIONS: Array<{
+export const TRADITIONS: {
   id: TraditionId;
   title: string;
   creditLabel: string;
-}> = [
+}[] = [
   {
     id: 'turk_islam',
     title: 'Geleneksel Türk-İslam Tabiri',

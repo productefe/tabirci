@@ -9,7 +9,6 @@ import {
   Alert,
   Linking,
   Platform,
-  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
@@ -19,12 +18,6 @@ import { AppText } from '@/components/ui/app-text';
 import { ListRow } from '@/components/ui/list-row';
 import { Screen } from '@/components/ui/screen';
 import { SectionHeader } from '@/components/ui/section-header';
-import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
-import {
-  INTERPRETATION_PREFERENCES,
-  INTERPRETATION_PREFERENCE_LABELS,
-  type InterpretationPreference,
-} from '@/constants/taxonomies';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteAccount, exportUserData } from '@/lib/account';
@@ -36,13 +29,6 @@ import {
 } from '@/lib/permissions';
 import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
-
-const PREFERENCE_HINTS: Record<InterpretationPreference, string> = {
-  traditional: 'Geleneksel tabir vurgusu',
-  psychological: 'İç dünya ve duygu',
-  balanced: 'Dengeli karışım',
-  patterns: 'Tekrarlayan semboller',
-};
 
 function parseTime(value: string | null | undefined): Date {
   const date = new Date();
@@ -78,9 +64,6 @@ export default function ProfileScreen() {
 
   const [time, setTime] = useState(() => parseTime(profile?.notification_time));
   const [showPicker, setShowPicker] = useState(false);
-  const [preference, setPreference] = useState<InterpretationPreference>(
-    profile?.interpretation_preference ?? 'balanced',
-  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageTone, setMessageTone] = useState<'ok' | 'error'>('ok');
@@ -92,23 +75,16 @@ export default function ProfileScreen() {
       if (profile?.notification_time) {
         setTime(parseTime(profile.notification_time));
       }
-      if (profile?.interpretation_preference) {
-        setPreference(profile.interpretation_preference);
-      }
       void getNotificationPermissionState().then(setNotifPermission);
     }, [profile]),
   );
 
-  async function persistSettings(
-    nextTime: Date,
-    nextPreference: InterpretationPreference,
-  ) {
+  async function persistSettings(nextTime: Date) {
     setBusy(true);
     setMessage(null);
     const notificationTime = formatTimeForDb(nextTime);
     const { error } = await updateProfileSettings({
       notificationTime,
-      interpretationPreference: nextPreference,
     });
     if (error) {
       setMessageTone('error');
@@ -127,7 +103,7 @@ export default function ProfileScreen() {
     }
     if (!selected) return;
     setTime(selected);
-    void persistSettings(selected, preference);
+    void persistSettings(selected);
   }
 
   async function handlePermissionAction() {
@@ -211,7 +187,7 @@ export default function ProfileScreen() {
 
       <View style={[styles.section, styles.sectionFirst]}>
         <View style={styles.sectionHead}>
-          <SectionHeader title="Bildirimler" subtitle="Sabah hatırlatma saati" />
+          <SectionHeader title="Bildirimler" />
         </View>
         <ListRow
           title="Hatırlatma saati"
@@ -255,60 +231,6 @@ export default function ProfileScreen() {
           last
           onPress={() => void handlePermissionAction()}
         />
-      </View>
-
-      <View style={[styles.section, { borderTopColor: theme.border }]}>
-        <View style={styles.sectionHead}>
-          <SectionHeader
-            title="Yorum tercihi"
-            subtitle="Tercih kaydedilir; mevcut değerler korunur"
-          />
-        </View>
-        <View style={styles.prefList}>
-          {INTERPRETATION_PREFERENCES.map((item, index) => {
-            const selected = preference === item;
-            return (
-              <Pressable
-                key={item}
-                accessibilityRole="radio"
-                accessibilityState={{ selected, disabled: busy }}
-                accessibilityLabel={INTERPRETATION_PREFERENCE_LABELS[item]}
-                hitSlop={HIT_SLOP}
-                disabled={busy}
-                onPress={() => {
-                  setPreference(item);
-                  void persistSettings(time, item);
-                }}
-                style={[
-                  styles.prefRow,
-                  {
-                    borderColor: selected ? theme.primary : theme.border,
-                    backgroundColor: selected ? theme.accentMuted : 'transparent',
-                    borderWidth: 1,
-                  },
-                  index === INTERPRETATION_PREFERENCES.length - 1 && styles.prefLast,
-                ]}>
-                <View style={styles.prefCopy}>
-                  <AppText variant="bodyBold">
-                    {INTERPRETATION_PREFERENCE_LABELS[item]}
-                  </AppText>
-                  <AppText variant="meta" tone="mist">
-                    {PREFERENCE_HINTS[item]}
-                  </AppText>
-                </View>
-                <View
-                  style={[
-                    styles.radio,
-                    {
-                      borderColor: selected ? theme.primary : theme.border,
-                      backgroundColor: selected ? theme.primary : 'transparent',
-                    },
-                  ]}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
       </View>
 
       <View style={[styles.section, { borderTopColor: theme.border }]}>
@@ -417,31 +339,6 @@ const styles = StyleSheet.create({
   pickerWrap: {
     gap: Spacing.one,
     paddingBottom: Spacing.two,
-  },
-  prefList: {
-    gap: Spacing.two,
-  },
-  prefRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    minHeight: MIN_TOUCH,
-    paddingVertical: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    borderRadius: 12,
-  },
-  prefLast: {},
-  prefCopy: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  radio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    flexShrink: 0,
   },
   accountDanger: {
     marginTop: Spacing.two,

@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from 'react';
 
-import type { InterpretationPreference } from '@/constants/taxonomies';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -16,7 +15,6 @@ export type Profile = {
   id: string;
   display_name: string | null;
   notification_time: string | null;
-  interpretation_preference: InterpretationPreference;
   timezone: string | null;
   onboarding_completed: boolean;
   created_at: string;
@@ -32,7 +30,6 @@ type ProfileContextValue = {
   }) => Promise<{ error: Error | null }>;
   updateProfileSettings: (input: {
     notificationTime?: string;
-    interpretationPreference?: InterpretationPreference;
   }) => Promise<{ error: Error | null }>;
 };
 
@@ -54,7 +51,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase
       .from('profiles')
       .select(
-        'id, display_name, notification_time, interpretation_preference, timezone, onboarding_completed, created_at',
+        'id, display_name, notification_time, timezone, onboarding_completed, created_at',
       )
       .eq('id', user.id)
       .maybeSingle();
@@ -75,7 +72,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul',
         })
         .select(
-          'id, display_name, notification_time, interpretation_preference, timezone, onboarding_completed, created_at',
+          'id, display_name, notification_time, timezone, onboarding_completed, created_at',
         )
         .single();
 
@@ -123,20 +120,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   );
 
   const updateProfileSettings = useCallback(
-    async ({
-      notificationTime,
-      interpretationPreference,
-    }: {
-      notificationTime?: string;
-      interpretationPreference?: InterpretationPreference;
-    }) => {
+    async ({ notificationTime }: { notificationTime?: string }) => {
       if (!user) {
         return { error: new Error('Oturum bulunamadı.') };
       }
 
       const patch: Record<string, string> = {};
       if (notificationTime) patch.notification_time = notificationTime;
-      if (interpretationPreference) patch.interpretation_preference = interpretationPreference;
 
       const { error } = await supabase.from('profiles').update(patch).eq('id', user.id);
       if (error) {

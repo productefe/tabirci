@@ -16,6 +16,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { hapticSelection } from '@/lib/haptics';
 import { fetchDreamById, fetchInterpretationForDream } from '@/lib/interpretations';
 import type { DreamRow } from '@/lib/dreams';
+import { DEFAULT_LENS, loadLastLens, pickInitialLens, saveLastLens } from '@/lib/last-lens';
 import { fetchPatternsSnapshot } from '@/lib/patterns';
 import {
   TRADITIONS,
@@ -94,12 +95,14 @@ export default function InterpretationScreen() {
   const theme = useTheme();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const sourcesY = useRef(0);
+  /** Set once the user picks a lens, so the initial selection never overrides it. */
+  const userPickedLens = useRef(false);
 
   const [dream, setDream] = useState<DreamRow | null>(null);
   const [analyses, setAnalyses] = useState<Partial<Record<TraditionId, DreamTraditionAnalysis>>>(
     {},
   );
-  const [activeLens, setActiveLens] = useState<TraditionId>('turk_islam');
+  const [activeLens, setActiveLens] = useState<TraditionId>(DEFAULT_LENS);
   const [loadingBoxes, setLoadingBoxes] = useState<Partial<Record<TraditionId, boolean>>>({});
   const [boxErrors, setBoxErrors] = useState<Partial<Record<TraditionId, string | null>>>({});
   const [pageLoading, setPageLoading] = useState(true);
@@ -109,6 +112,7 @@ export default function InterpretationScreen() {
 
   useEffect(() => {
     if (!id) return;
+    userPickedLens.current = false;
 
     void (async () => {
       setPageLoading(true);
@@ -116,15 +120,20 @@ export default function InterpretationScreen() {
       setDream(dreamRow);
 
       if (dreamRow && dreamRow.input_type !== 'feeling_only') {
-        const rows = await fetchAnalysesForDream(id);
+        const [rows, remembered] = await Promise.all([
+          fetchAnalysesForDream(id),
+          loadLastLens(),
+        ]);
         const map: Partial<Record<TraditionId, DreamTraditionAnalysis>> = {};
         for (const row of rows) {
           map[row.tradition] = row;
         }
         setAnalyses(map);
 
-        const firstReady = TRADITIONS.find((t) => map[t.id]);
-        if (firstReady) setActiveLens(firstReady.id);
+        // Selection only: does not start an analysis or change the remembered lens.
+        if (!userPickedLens.current) {
+          setActiveLens(pickInitialLens(remembered, new Set(rows.map((r) => r.tradition))));
+        }
 
         const legacy = await fetchInterpretationForDream(id);
         if (legacy?.reflection_question?.trim()) {
@@ -176,7 +185,9 @@ export default function InterpretationScreen() {
     if (tradition !== activeLens) {
       void hapticSelection();
     }
+    userPickedLens.current = true;
     setActiveLens(tradition);
+    saveLastLens(tradition);
     if (dream?.input_type !== 'feeling_only') {
       void ensureAnalysis(tradition);
     }
@@ -206,6 +217,7 @@ export default function InterpretationScreen() {
       ),
     );
     if (owner) {
+      userPickedLens.current = true;
       setActiveLens(owner.id);
       void ensureAnalysis(owner.id);
     }

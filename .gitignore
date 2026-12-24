@@ -36,6 +36,9 @@ yarn-error.*
 # scratch
 PLAN.md.tmp
 
+# supabase cli
+supabase/.temp/
+
 # typescript
 *.tsbuildinfo
 
