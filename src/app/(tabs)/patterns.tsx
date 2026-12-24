@@ -1,280 +1,255 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { BottomSheet } from '@/components/patterns/bottom-sheet';
+import { EmotionEbru } from '@/components/patterns/emotion-ebru';
+import { FeaturedCard } from '@/components/patterns/featured-card';
+import { SymbolBlobs } from '@/components/patterns/symbol-blobs';
+import { WeekMoons } from '@/components/patterns/week-moons';
+import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
-import { EmptyState } from '@/components/ui/empty-state';
+import { DreamListItem } from '@/components/ui/dream-list-item';
 import { ErrorState } from '@/components/ui/error-state';
-import { InsightCard } from '@/components/ui/insight-card';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Screen } from '@/components/ui/screen';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SectionHeader } from '@/components/ui/section-header';
-import { StatBar } from '@/components/ui/stat-bar';
-import { HIT_SLOP } from '@/components/ui/tokens';
-import { Spacing } from '@/constants/theme';
-import { computeStreak, fetchDreamsForMonth } from '@/lib/dreams';
-import { claimNewPatternInsight } from '@/lib/pattern-insight-seen';
+import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { dreamEmotionLabel, dreamPreview, dreamTitle } from '@/lib/dream-display';
 import {
-  buildPrimaryInsight,
-  EMOTION_PREVIEW,
-  fetchPatternsSnapshot,
-  formatDisplayLabel,
-  MIN_DREAMS_FOR_PATTERNS,
-  SYMBOL_PREVIEW,
-  type PatternsSnapshot,
-} from '@/lib/patterns';
+  BLOB_LIMIT,
+  comparisonLine,
+  featured,
+  MIN_DREAMS,
+  repeatingSymbols,
+  type SymbolCount,
+} from '@/lib/pattern-count';
+import { claimNewPatternInsight } from '@/lib/pattern-insight-seen';
+import { fetchRecentPatterns, type PatternsData } from '@/lib/patterns';
 
-function formatStreak(streak: number): string {
-  if (streak <= 0) {
-    return 'Seri yok — bugün bir kayıtla başla';
-  }
-  return `${streak} günlük seri`;
+type Sheet = { kind: 'symbol'; symbol: SymbolCount } | { kind: 'all' } | { kind: 'method' };
+
+const METHOD = [
+  'Sayılar bugün dahil son 30 günden ve yalnızca senin kayıtlarından gelir. Başka kullanıcıların verisi karışmaz.',
+  'Semboller, yorumlattığın rüyalardaki eşleşmelerden sayılır. Bir sembol aynı rüyanın birden çok yorumunda geçse de o rüya için bir kez sayılır. Listede en az 2 rüyada geçenler görünür.',
+  'Duygu şeridi, seçtiğin duygu etiketlerinin sayısına göre bölünür. Her kayıtta tek bir ana duygu vardır.',
+  '“Sadece his” kayıtları son 7 günde, seride ve duygularda sayılır; rüya sayısına girmez.',
+  'Bu özet teşhis veya klinik yorum değildir.',
+];
+
+function sheetTitle(sheet: Sheet): string {
+  if (sheet.kind === 'symbol') return sheet.symbol.label;
+  return sheet.kind === 'all' ? 'Tekrarlayan semboller' : 'Nasıl hesaplanır?';
+}
+
+function dateColumn(date: string): { day: string; month: string } {
+  const [y, m, d] = date.split('-').map(Number);
+  const month = new Date(y, m - 1, d)
+    .toLocaleDateString('tr-TR', { month: 'short' })
+    .replace('.', '')
+    .toLocaleUpperCase('tr-TR');
+  return { day: String(d), month };
 }
 
 export default function PatternsScreen() {
-  const [loading, setLoading] = useState(true);
-  const [snapshot, setSnapshot] = useState<PatternsSnapshot | null>(null);
-  const [showAllSymbols, setShowAllSymbols] = useState(false);
-  const [showAllEmotions, setShowAllEmotions] = useState(false);
-  const [streak, setStreak] = useState(0);
-  const [barKey, setBarKey] = useState(0);
+  const router = useRouter();
+  const theme = useTheme();
+  const window = useWindowDimensions();
+  const width = Math.min(window.width - 2 * Spacing.four, MaxContentWidth);
+
+  const [data, setData] = useState<PatternsData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // The sheet keeps its content while it fades out, so visibility is separate.
+  const [sheet, setSheet] = useState<Sheet>({ kind: 'method' });
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    const now = new Date();
-    const [nextSnapshot, monthDreams, prevDreams] = await Promise.all([
-      fetchPatternsSnapshot(),
-      fetchDreamsForMonth(now.getFullYear(), now.getMonth()),
-      fetchDreamsForMonth(
-        new Date(now.getFullYear(), now.getMonth() - 1, 1).getFullYear(),
-        new Date(now.getFullYear(), now.getMonth() - 1, 1).getMonth(),
-      ),
-    ]);
-    setSnapshot(nextSnapshot);
-    setStreak(computeStreak([...prevDreams, ...monthDreams].map((d) => d.dream_date)));
-    setLoading(false);
+    setError(null);
+    const result = await fetchRecentPatterns(new Date());
+    // A failed refresh keeps the last good numbers on screen.
+    if (result.data) setData(result.data);
+    setError(result.error);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      setBarKey((k) => k + 1);
       void load();
     }, [load]),
   );
 
-  const insight = useMemo(
-    () => (snapshot && !snapshot.error ? buildPrimaryInsight(snapshot) : null),
-    [snapshot],
-  );
+  const enough = data !== null && data.patterns.dreamCount >= MIN_DREAMS;
+  const card = useMemo(() => (data && enough ? featured(data.patterns) : null), [data, enough]);
+  const repeating = useMemo(() => (data ? repeatingSymbols(data.patterns) : []), [data]);
+  const shown = useMemo(() => repeating.slice(0, BLOB_LIMIT), [repeating]);
+  const comparison = data ? comparisonLine(data.patterns) : null;
 
   useFocusEffect(
     useCallback(() => {
-      if (!insight) return;
-      void claimNewPatternInsight(insight.title, insight.body);
-    }, [insight]),
+      if (card?.hasSymbol) void claimNewPatternInsight(card.sentence, '');
+    }, [card]),
   );
 
-  const symbols = useMemo(() => {
-    if (!snapshot) return [];
-    return showAllSymbols
-      ? snapshot.topSymbols
-      : snapshot.topSymbols.slice(0, SYMBOL_PREVIEW);
-  }, [snapshot, showAllSymbols]);
+  function openSheet(next: Sheet) {
+    setSheet(next);
+    setSheetOpen(true);
+  }
 
-  const emotions = useMemo(() => {
-    if (!snapshot) return [];
-    return showAllEmotions
-      ? snapshot.emotionDistribution
-      : snapshot.emotionDistribution.slice(0, EMOTION_PREVIEW);
-  }, [snapshot, showAllEmotions]);
+  function openDream(id: string) {
+    setSheetOpen(false);
+    router.push(`/dream/interpretation/${id}`);
+  }
+
+  function renderSheet() {
+    if (sheet.kind === 'method') {
+      return METHOD.map((text) => (
+        <AppText key={text} variant="body">
+          {text}
+        </AppText>
+      ));
+    }
+    if (sheet.kind === 'all') {
+      return (
+        <View>
+          {repeating.map((symbol) => (
+            <Pressable
+              key={symbol.key}
+              accessibilityRole="button"
+              accessibilityLabel={`${symbol.label}, ${symbol.count} rüyada`}
+              onPress={() => openSheet({ kind: 'symbol', symbol })}
+              style={({ pressed }) => [
+                styles.symbolRow,
+                { borderBottomColor: theme.border, opacity: pressed ? 0.6 : 1 },
+              ]}>
+              <AppText variant="bodyBold" style={styles.symbolName}>
+                {symbol.label}
+              </AppText>
+              <AppText variant="caption" tone="mist">
+                {symbol.count} rüyada
+              </AppText>
+            </Pressable>
+          ))}
+        </View>
+      );
+    }
+    const ids = new Set(sheet.symbol.dreamIds);
+    return (
+      <View>
+        {(data?.dreams ?? [])
+          .filter((dream) => ids.has(dream.id))
+          .map((dream) => (
+            <DreamListItem
+              key={dream.id}
+              title={dreamTitle(dream)}
+              preview={dreamPreview(dream)}
+              emotion={dreamEmotionLabel(dream)}
+              nightmare={dream.is_nightmare}
+              dateColumn={dateColumn(dream.dream_date)}
+              onPress={() => openDream(dream.id)}
+            />
+          ))}
+      </View>
+    );
+  }
 
   return (
     <Screen scroll edges={['top']} tabBar>
       <ScreenHeader variant="editorial" title="Desenler" />
-      <AppText variant="caption" tone="mist">
-        {formatStreak(streak)}
-      </AppText>
 
-      {loading ? (
-        <LoadingState label="Desenler yükleniyor…" />
-      ) : snapshot?.error && snapshot.dreamCount === 0 ? (
-        <ErrorState message={snapshot.error} onRetry={() => void load()} />
-      ) : !snapshot || snapshot.dreamCount === 0 ? (
-        <EmptyState
-          showArch
-          title="Henüz arşiv yok"
-          body="İlk rüyanı veya hissini kaydettiğinde desenler burada toplanmaya başlar."
-        />
-      ) : !snapshot.enoughData ? (
-        <View style={styles.early}>
-          {insight ? (
-            <InsightCard title={insight.title} body={insight.body} variant="bordered" />
-          ) : null}
-          <EmptyState
-            title="Henüz erken"
-            body={`Kişisel desen için en az ${MIN_DREAMS_FOR_PATTERNS} kayıt gerekir — şimdi ${snapshot.dreamCount}/${MIN_DREAMS_FOR_PATTERNS}.`}
-          />
-          <MethodologyNote />
-        </View>
+      {!data ? (
+        error ? (
+          <ErrorState message={error} onRetry={() => void load()} />
+        ) : (
+          <LoadingState label="Desenler yükleniyor…" />
+        )
       ) : (
         <View style={styles.stack}>
-          {insight ? (
-            <InsightCard title={insight.title} body={insight.body} variant="bordered" />
-          ) : null}
+          <WeekMoons week={data.patterns.week} streak={data.streak} />
 
-          <View style={styles.section}>
-            <SectionHeader
-              title="Tekrarlayan semboller"
-              subtitle="Gelenek yorumlarından eşleşen terimler"
-            />
-            {snapshot.error ? (
-              <AppText variant="caption" tone="mist">
-                {snapshot.error}
-              </AppText>
-            ) : null}
-            {symbols.length === 0 ? (
-              <AppText variant="body" tone="mist">
-                Henüz eşleşmiş sembol yok. Bir rüyayı yorumladığında burada görünür.
-              </AppText>
-            ) : (
-              <View style={styles.statBlock}>
-                {symbols.map((item, index) => (
-                  <StatBar
-                    key={item.label.toLocaleLowerCase('tr-TR')}
-                    label={formatDisplayLabel(item.label)}
-                    count={item.count}
-                    max={snapshot.topSymbols[0]?.count ?? 1}
-                    emphasized={index === 0}
-                    index={index}
-                    animateKey={barKey}
+          {card ? (
+            <>
+              <FeaturedCard card={card} />
+
+              {shown.length > 0 ? (
+                <View style={styles.section}>
+                  <SectionHeader title="Tekrarlayan semboller" />
+                  <SymbolBlobs
+                    symbols={shown}
+                    width={width}
+                    onPress={(symbol) => openSheet({ kind: 'symbol', symbol })}
                   />
-                ))}
-                {snapshot.topSymbols.length > SYMBOL_PREVIEW ? (
-                  <Pressable
-                    hitSlop={HIT_SLOP}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      showAllSymbols ? 'Sembolleri daralt' : 'Tüm sembolleri gör'
-                    }
-                    onPress={() => setShowAllSymbols((v) => !v)}
-                    style={styles.more}>
-                    <AppText variant="link">
-                      {showAllSymbols ? 'Daha az göster' : 'Tümünü gör'}
-                    </AppText>
-                  </Pressable>
-                ) : null}
-                {snapshot.symbolCaseVariantsMerged ? (
-                  <AppText variant="caption" tone="mist" style={styles.note}>
-                    Aynı sembolün farklı yazımları (ör. Gece / GECE) tek satırda birleştirildi.
-                  </AppText>
-                ) : null}
-              </View>
-            )}
-          </View>
+                  {repeating.length > BLOB_LIMIT ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Tüm tekrarlayan sembolleri gör"
+                      hitSlop={HIT_SLOP}
+                      onPress={() => openSheet({ kind: 'all' })}
+                      style={styles.link}>
+                      <AppText variant="link">Tümünü gör</AppText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
 
-          <View style={styles.section}>
-            <SectionHeader
-              title="Duygu özeti"
-              subtitle="Senin seçtiğin etiketler — klinik anlam taşımaz"
-            />
-            {emotions.length === 0 ? (
-              <AppText variant="body" tone="mist">
-                Duygu etiketi henüz yok.
-              </AppText>
-            ) : (
-              <View style={styles.statBlock}>
-                {emotions.map((item, index) => (
-                  <StatBar
-                    key={item.label}
-                    label={formatDisplayLabel(item.label)}
-                    count={item.count}
-                    max={snapshot.emotionDistribution[0]?.count ?? 1}
-                    emphasized={index === 0}
-                    index={index}
-                    animateKey={barKey}
-                  />
-                ))}
-                {snapshot.emotionDistribution.length > EMOTION_PREVIEW ? (
-                  <Pressable
-                    hitSlop={HIT_SLOP}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      showAllEmotions ? 'Duyguları daralt' : 'Tüm duyguları gör'
-                    }
-                    onPress={() => setShowAllEmotions((v) => !v)}
-                    style={styles.more}>
-                    <AppText variant="link">
-                      {showAllEmotions ? 'Daha az göster' : 'Tümünü gör'}
-                    </AppText>
-                  </Pressable>
-                ) : null}
-              </View>
-            )}
-          </View>
+              {data.patterns.emotions.length > 0 ? (
+                <View style={styles.section}>
+                  <SectionHeader title="Duygular" />
+                  <EmotionEbru emotions={data.patterns.emotions} width={width} />
+                </View>
+              ) : null}
 
-          {(snapshot.thisMonthCount > 0 || snapshot.lastMonthCount > 0) && (
-            <View style={styles.section}>
-              <SectionHeader title="Aylar arası" subtitle="Yalnızca kayıt sayısı" />
-              <AppText variant="body">
-                Bu ay {snapshot.thisMonthCount}
-                {snapshot.lastMonthCount > 0
-                  ? ` · Geçen ay ${snapshot.lastMonthCount}`
-                  : ' · Geçen ay için karşılaştırılacak kayıt yok'}
+              {comparison ? (
+                <AppText variant="caption" tone="mist">
+                  {comparison}
+                </AppText>
+              ) : null}
+            </>
+          ) : (
+            <View style={styles.empty}>
+              <AppText variant="subtitle">
+                Birkaç rüya daha yaz, desenlerin burada belirsin.
               </AppText>
+              <AppButton label="Rüyanı anlat" onPress={() => router.navigate('/')} />
             </View>
           )}
 
-          <MethodologyNote />
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={HIT_SLOP}
+            onPress={() => openSheet({ kind: 'method' })}
+            style={styles.link}>
+            <AppText variant="meta" tone="mist" style={styles.methodLink}>
+              Nasıl hesaplanır?
+            </AppText>
+          </Pressable>
         </View>
       )}
+
+      <BottomSheet
+        visible={sheetOpen}
+        title={sheetTitle(sheet)}
+        onClose={() => setSheetOpen(false)}>
+        {renderSheet()}
+      </BottomSheet>
     </Screen>
   );
 }
 
-function MethodologyNote() {
-  return (
-    <View style={styles.method} accessibilityRole="summary">
-      <AppText variant="label" tone="mist">
-        Nasıl hesaplanır?
-      </AppText>
-      <AppText variant="caption" tone="mist" style={styles.methodBody}>
-        Bu ekran yalnızca senin arşivindeki kayıtlardan ve senin ürettiğin gelenek
-        yorumlarından sayar. Başka kullanıcılardan veya genel istatistiklerden veri
-        karışmaz. Duygu etiketleri senin seçimindir — teşhis veya klinik yorum değildir.
-      </AppText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  early: {
-    gap: Spacing.four,
+  stack: { gap: Spacing.five },
+  section: { gap: Spacing.three },
+  empty: { gap: Spacing.four, paddingVertical: Spacing.four },
+  link: { alignSelf: 'flex-start', minHeight: MIN_TOUCH, justifyContent: 'center' },
+  methodLink: { textDecorationLine: 'underline' },
+  symbolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+    minHeight: MIN_TOUCH + Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  stack: {
-    gap: Spacing.five,
-  },
-  section: {
-    gap: Spacing.two,
-  },
-  statBlock: {
-    gap: Spacing.two,
-  },
-  more: {
-    alignSelf: 'flex-start',
-    minHeight: 44,
-    justifyContent: 'center',
-    marginTop: Spacing.one,
-  },
-  note: {
-    lineHeight: 20,
-    marginTop: Spacing.one,
-  },
-  method: {
-    gap: Spacing.two,
-    paddingTop: Spacing.two,
-  },
-  methodBody: {
-    lineHeight: 22,
-  },
+  symbolName: { flex: 1, minWidth: 0 },
 });

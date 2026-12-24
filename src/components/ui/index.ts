@@ -16,8 +16,6 @@ export { SectionHeader } from '@/components/ui/section-header';
 export { ScreenHeader } from '@/components/ui/screen-header';
 export { ListRow, type ListRowProps } from '@/components/ui/list-row';
 export { DreamListItem, type DreamListItemProps } from '@/components/ui/dream-list-item';
-export { InsightCard } from '@/components/ui/insight-card';
-export { StatBar } from '@/components/ui/stat-bar';
 export {
   CalendarDayCell,
   type CalendarDayMarker,

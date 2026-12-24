@@ -9,7 +9,7 @@ type WatercolorWashProps = {
   opacity?: number;
 };
 
-function hashSeed(seed: string): number {
+export function hashSeed(seed: string): number {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i += 1) {
     h ^= seed.charCodeAt(i);
@@ -19,7 +19,7 @@ function hashSeed(seed: string): number {
 }
 
 /** mulberry32 — tiny deterministic PRNG. */
-function makeRandom(seed: number): () => number {
+export function makeRandom(seed: number): () => number {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -30,7 +30,7 @@ function makeRandom(seed: number): () => number {
 }
 
 /** Closed Catmull-Rom spline through jittered polar points → SVG path. */
-function blobPath(
+export function blobPath(
   cx: number,
   cy: number,
   radius: number,
