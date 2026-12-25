@@ -22,8 +22,8 @@ export default function MethodologyScreen() {
 
       <AppText variant="subtitle">Yapay zekâ</AppText>
       <AppText variant="body" tone="mist" style={styles.body}>
-        Onay verirsen ses kaydın yazıya çevrilmek, rüya metnin yorumlanmak üzere OpenAI’a
-        gönderilir. Onay vermeden ikisi de gönderilmez. Onayını Profil’deki Gizlilik bölümünden geri
+        Onay verirsen ses kaydın yazıya çevrilmek; rüya metnin, seçtiğin duygu ve yoğunluğu
+        yorumlanmak üzere OpenAI’a gönderilir. Onay vermeden hiçbiri gönderilmez. Onayını Profil’deki Gizlilik bölümünden geri
         çekebilirsin; önceki yorumların silinmez.
       </AppText>
 

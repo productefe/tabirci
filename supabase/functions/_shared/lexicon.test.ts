@@ -6,6 +6,8 @@ import {
   buildMatchedTerms,
   buildSources,
   buildTerms,
+  countMatches,
+  findStyleIssues,
   findViolations,
   formatRowsForPrompt,
   isMeaningfulText,
@@ -102,11 +104,30 @@ test("sınav: gelenekselde sabit cümle, diğer modlarda genel metin", () => {
   const { rows, unmatched } = selectRows([], symbols, "geleneksel");
   assert.equal(rows.length, 0);
   assert.match(
-    noMatchText(unmatched, "geleneksel"),
-    /^Klasik tabir kitaplarında bu sembolün karşılığı yok/,
+    noMatchText(unmatched, "geleneksel", true),
+    /^Klasik tabir kitaplarında bu sembolün karşılığı yok: sınav\..*diğer yorumlara bakabilirsin\.$/,
   );
-  assert.doesNotMatch(noMatchText(unmatched, "psikoloji"), /Klasik tabir/);
+  assert.doesNotMatch(noMatchText(unmatched, "psikoloji", true), /Klasik tabir/);
+  // Nothing to look at elsewhere: the other readings are not promised.
+  assert.doesNotMatch(noMatchText(unmatched, "geleneksel", false), /diğer yorumlara/);
   assert.equal(modernGapText([{ phrase: "taş", root: "taş", modern: false }], "geleneksel"), null);
+});
+
+test("diğer modlarda karşılığı olan semboller aynı sonuçtan sayılır", () => {
+  const symbols = parseDreamSymbols([
+    { ifade: "sınav", kok: "sınav", modern: true },
+    { ifade: "geç kalmak", kok: "geç kalmak" },
+  ]);
+  const rows = [
+    row({ term: "sınav", mod: "psikoloji", id: "s-p" }),
+    // Two rows of one symbol count once.
+    row({ term: "sınav", mod: "psikoloji", id: "s-p2" }),
+    row({ term: "geç kalmak", mod: "psikoloji", id: "g-p" }),
+    row({ term: "sınav", mod: "tasavvuf", id: "s-t" }),
+  ];
+  assert.equal(countMatches(rows, symbols, "psikoloji"), 2);
+  assert.equal(countMatches(rows, symbols, "tasavvuf"), 1);
+  assert.equal(countMatches(rows, symbols, "uzak_dogu"), 0);
 });
 
 // --- RPC -------------------------------------------------------------------
@@ -305,4 +326,68 @@ test("silme sonrası boş veya çok kısa metin kaydedilebilir sayılmaz", () =>
     isMeaningfulText("Yılan görmek, çevrende dile getirilmemiş bir gerilime yorulur ve dikkatli olmayı düşündürebilir."),
     true,
   );
+});
+
+// --- style check -----------------------------------------------------------
+
+const style = (text: string, mod: Parameters<typeof findStyleIssues>[1] = "geleneksel", dream = "") =>
+  findStyleIssues(text, mod, dream);
+
+test("siz'li hitap yakalanır", () => {
+  for (
+    const text of [
+      "Rüyanız hayırlıdır.",
+      "Hayatınızda bir dönem kapanıyor.",
+      "Bu size iyi gelir.",
+      "Sizin için ferahlıktır.",
+      "Yakında görürsünüz.",
+      "Gölgeniz peşinizde.",
+      "Gövdeniz yorgun.",
+      "Yolunuzu buldunuz.",
+      "Gücünüze güvenin.",
+    ]
+  ) {
+    assert.notDeepEqual(style(text), [], text);
+  }
+});
+
+test("siz'li hitaba benzeyen kelimeler ihlal değildir", () => {
+  assert.deepEqual(
+    style(
+      "Deniz sakindi, denizin dibinde Akdeniz ve Karadeniz vardı. Yalnız kaldın, henüz dönmedin. " +
+        "Gündüz yıldız görünmez. Genizden gelen sessiz, sensiz, sonsuz ve temiz bir ses. Elin boş, benzin soluk.",
+    ),
+    [],
+  );
+});
+
+test("yasak kalıplar ekleriyle yakalanır", () => {
+  for (
+    const text of [
+      "Yılanın kazançla ilişkilendirilmesi buna uyar.",
+      "Bu sahne bir çağrışım yapabilir.",
+      "İç süreçlerine dair bir işarettir.",
+      "Arada bir etkileşim yaratabilir.",
+      "Geçmişteki deneyimlerin yansıması gibidir.",
+      "Geçmiş deneyimlerinin bir yansımasıdır.",
+      "Olumlu değişimlerin habercisi sayılır.",
+    ]
+  ) {
+    assert.equal(style(text).length, 1, text);
+  }
+});
+
+test("mod kalıpları yalnızca kendi modunda ihlaldir; 'enerji' tek başına serbesttir", () => {
+  assert.deepEqual(style("Bilinçaltın sana diyor ki dur.", "psikoloji"), ["bilinçaltın sana diyor"]);
+  assert.deepEqual(style("Bilinçaltın sana diyor ki dur."), []);
+
+  assert.deepEqual(style("Suyun enerjisi dingin. Bu enerji akar, enerjinin yönü değişir.", "uzak_dogu"), []);
+  assert.deepEqual(style("Enerjin yükseliyor.", "uzak_dogu"), ["enerjin", "enerjin yükseliyor"]);
+  assert.deepEqual(style("Enerjini yükselt.", "uzak_dogu"), ["enerjini", "enerjini yükselt"]);
+  assert.deepEqual(style("Evren sana sesleniyor.", "uzak_dogu"), ["evren sana"]);
+  assert.deepEqual(style("Enerjini topla.", "psikoloji"), []);
+});
+
+test("rüyada geçen ifade dil ihlali sayılmaz", () => {
+  assert.deepEqual(style("Hocan 'rüyanız hayırlı' dedi.", "geleneksel", "Hocam rüyanız hayırlı dedi"), []);
 });

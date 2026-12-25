@@ -1,0 +1,241 @@
+[
+  {
+    "ruya": "Yılan bacağımı ısırdı, kanadı, sonra yılanı elime aldım.",
+    "terms": [
+      "yılan",
+      "bacak",
+      "ısırılmak",
+      "yılan ısırması",
+      "kan",
+      "el"
+    ],
+    "rows": [
+      {
+        "term": "yılan",
+        "mod": "geleneksel",
+        "id": "74704340-4a84-52f2-9e5c-debbd83bac80",
+        "sembol": "Yılan",
+        "anlam": "Genellikle gizli bir düşmana işaret eder; zehri mala yorulduğundan bu, imkân sahibi bir rakip de olabilir. Yılanı öldürmek hasma üstün gelmek, onu korkmadan ele almak ise güven içinde kazanç sayılır.",
+        "source_name": "Nablusî, Ta'tîrü'l-enâm",
+        "source_ref": "«حية» maddesi",
+        "source_type": "klasik_metin",
+        "confidence": "yuksek",
+        "hassas": true
+      },
+      {
+        "term": "bacak",
+        "mod": "geleneksel",
+        "id": "d6fc5cd0-752a-445d-aeb1-0c527099d77c",
+        "sembol": "Bacak",
+        "anlam": "Bir kimsenin rüyada bacak ve baldır görmesi, mal, maişet, meslek ve kuvvete işaret eder. Rüyada görülen bacaklar, insanın ömrü ve geçimi ile de yorumlanır.",
+        "source_name": "Geleneksel tabir derlemesi",
+        "source_ref": null,
+        "source_type": "derleme",
+        "confidence": "dusuk",
+        "hassas": false
+      },
+      {
+        "term": "ısırılmak",
+        "mod": "geleneksel",
+        "id": "d0078d04-04aa-4f56-a80a-c7108d1f3a50",
+        "sembol": "Isırılmak",
+        "anlam": "Rüyada diş ile ısırmak hile olarak yorumlanır. Bazı kere de rüyada ısırmak, ısırılan şeyi aşırı derecede sevmeye işaret sayılır.",
+        "source_name": "Geleneksel tabir derlemesi",
+        "source_ref": null,
+        "source_type": "derleme",
+        "confidence": "dusuk",
+        "hassas": false
+      },
+      {
+        "term": "kan",
+        "mod": "geleneksel",
+        "id": "7070ec93-793b-5890-bfed-d5c7d9759fc4",
+        "sembol": "Kan",
+        "anlam": "Haksız kazanca ya da kişiyi rahatsız eden bir davranışa yorulur. Elbisesinde nereden geldiğini bilmediği kan görmek, hakkında asılsız söz edilmesi sayılır.",
+        "source_name": "Nablusî, Ta'tîrü'l-enâm",
+        "source_ref": "«دم» maddesi",
+        "source_type": "klasik_metin",
+        "confidence": "yuksek",
+        "hassas": true
+      },
+      {
+        "term": "el",
+        "mod": "geleneksel",
+        "id": "f39966b6-10fb-49ab-8108-ff83d073dfbf",
+        "sembol": "El",
+        "anlam": "Bir kimsenin rüyada el görmesi, kuvvet, ihsan, itimad ve istinad ile yorumlanır. Rüyada sağ eli görmek, kuvvet, geçim, kazanç, mal ve nimete işaret eder.",
+        "source_name": "Geleneksel tabir derlemesi",
+        "source_ref": null,
+        "source_type": "derleme",
+        "confidence": "dusuk",
+        "hassas": false
+      },
+      {
+        "term": "yılan",
+        "mod": "tasavvuf",
+        "id": "4ee0c1c5-04a7-49ea-acc9-e9ed6a550c69",
+        "sembol": "Yılan",
+        "anlam": "Bir hırsızın kazanç sanıp çaldığı yılan onu sokar. İnsanın elinden gidene üzüldüğü şeyin bazen kendisini koruduğunu hatırlatır.",
+        "source_name": "Mevlânâ, Mesnevî",
+        "source_ref": "2. defter, 3. bölüm (yılan çalan hırsız) – Ganjoor numaralaması",
+        "source_type": "klasik_metin",
+        "confidence": "yuksek",
+        "hassas": false
+      },
+      {
+        "term": "kan",
+        "mod": "tasavvuf",
+        "id": "a7efdb1a-5458-5f3c-a2a3-785200735800",
+        "sembol": "Kan",
+        "anlam": "Can taşıyan özdür. Akması, bağlanılan bir şey için verilen bedeli düşündürür.",
+        "source_name": "Tasavvuf sembolizmi",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "el",
+        "mod": "tasavvuf",
+        "id": "8b1f1acf-e0c1-47fb-89e8-745cc8810713",
+        "sembol": "El",
+        "anlam": "Eylem, kudret, verme ve tutma. Açık el cömertlik; sıkı el tutunma ve korku gösterebilir.",
+        "source_name": "Tasavvuf sembolizmi",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "yılan",
+        "mod": "psikoloji",
+        "id": "e39bc6b2-c3b2-4846-b392-f905f9f0be57",
+        "sembol": "Yılan",
+        "anlam": "Tehdit, tiksinme, dönüşüm veya cinsellik gibi çeşitli kültürel çağrışımlar taşır; evrensel anlamı yoktur ve gerçek yılan deneyimi önemlidir.",
+        "source_name": "Süreklilik hipotezi (genel çerçeve)",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "kan",
+        "mod": "psikoloji",
+        "id": "8fe83f9f-47c1-44e1-af0e-f0410db4fb56",
+        "sembol": "Kan",
+        "anlam": "Yaralanma, yaşam gücü ve beden tehdidiyle ilgilidir. Az veya çok oluşu olayın algılanan ciddiyetini etkiler. Kanın kaynağı ve miktarı, beden tehdidi ile sembolik yaşam gücü yorumunu değiştirir.",
+        "source_name": "Süreklilik hipotezi (genel çerçeve)",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "el",
+        "mod": "psikoloji",
+        "id": "c4494b46-c14f-44da-88c3-a7ea73ae663c",
+        "sembol": "El",
+        "anlam": "Eyleme geçme, yetkinlik, temas ve yardım. Ellerini kullanamamak güçsüzlük; kirli eller suçluluk veya sorumluluk çağrışımı olabilir.",
+        "source_name": "Süreklilik hipotezi (genel çerçeve)",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "yılan",
+        "mod": "uzak_dogu",
+        "id": "17b16c80-479c-5d02-b4c5-f7502ca94e04",
+        "sembol": "Yılan",
+        "anlam": "Halk rüya kitabında yılanın kapıdan girmesi kazanca yorulur. Deri değiştirdiği için dönüşümü ve yenilenmeyi de temsil eder; korkutucu görünse de uğursuz sayılmaz.",
+        "source_name": "Zhougong Jiemeng",
+        "source_ref": "«龍蛇入門主得財»",
+        "source_type": "klasik_metin",
+        "confidence": "yuksek",
+        "hassas": false
+      },
+      {
+        "term": "kan",
+        "mod": "uzak_dogu",
+        "id": "14f15dc5-8206-500a-85f6-b119bd008513",
+        "sembol": "Kan",
+        "anlam": "Kesilip kanamak, halk rüya kitabında ikram ve paylaşmaya yorulur; korkutucu görüntünün tersine okunmasına bir örnektir.",
+        "source_name": "Zhougong Jiemeng",
+        "source_ref": "«被刀出血分酒殖»",
+        "source_type": "klasik_metin",
+        "confidence": "yuksek",
+        "hassas": false
+      }
+    ]
+  },
+  {
+    "ruya": "Sınava geç kaldım.",
+    "terms": [
+      "sınav",
+      "geç kalmak",
+      "sınava geç kalmak"
+    ],
+    "rows": [
+      {
+        "term": "sınav",
+        "mod": "tasavvuf",
+        "id": "ac24ee69-f554-5477-899e-3919c26d6ea8",
+        "sembol": "Sınav",
+        "anlam": "İmtihan, bilgiyi ölçmekten çok gizli olanı ortaya çıkarır; altının ateşte belli olması gibidir.",
+        "source_name": "Tasavvuf sembolizmi",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "sınava geç kalmak",
+        "mod": "tasavvuf",
+        "id": "ac24ee69-f554-5477-899e-3919c26d6ea8",
+        "sembol": "Sınav",
+        "anlam": "İmtihan, bilgiyi ölçmekten çok gizli olanı ortaya çıkarır; altının ateşte belli olması gibidir.",
+        "source_name": "Tasavvuf sembolizmi",
+        "source_ref": null,
+        "source_type": "cerceve",
+        "confidence": "orta",
+        "hassas": false
+      },
+      {
+        "term": "sınav",
+        "mod": "psikoloji",
+        "id": "63689cc9-b63a-4f91-8783-854a5351e1b8",
+        "sembol": "Sınav",
+        "anlam": "Yeterlilik ve değerlendirilme kaygısını işler, okul bittikten yıllar sonra da görülebilir. Kötü bir işaret değildir: bir çalışmada, sınavı önceki gece rüyasında görenlerin gerçek sınavda daha iyi sonuç aldığı bulunmuştur.",
+        "source_name": "Arnulf vd. (2014)",
+        "source_ref": "Arnulf vd. (2014), Will students pass a competitive exam that they failed in their dreams?, Consciousness and Cognition 29",
+        "source_type": "akademik",
+        "confidence": "yuksek",
+        "hassas": false
+      },
+      {
+        "term": "geç kalmak",
+        "mod": "psikoloji",
+        "id": "3813191a-2d6c-4aa6-9c9f-372e7cf37f9e",
+        "sembol": "Geç kalmak",
+        "anlam": "Sık görülen bir temadır. Zaman baskısı, üst üste binen sorumluluklar ve bir fırsatı kaçırma endişesiyle birlikte düşünülebilir.",
+        "source_name": "Nielsen vd. (2003)",
+        "source_ref": "Nielsen vd. (2003), The Typical Dreams of Canadian University Students, Dreaming 13(4)",
+        "source_type": "akademik",
+        "confidence": "yuksek",
+        "hassas": false
+      },
+      {
+        "term": "sınava geç kalmak",
+        "mod": "psikoloji",
+        "id": "63689cc9-b63a-4f91-8783-854a5351e1b8",
+        "sembol": "Sınav",
+        "anlam": "Yeterlilik ve değerlendirilme kaygısını işler, okul bittikten yıllar sonra da görülebilir. Kötü bir işaret değildir: bir çalışmada, sınavı önceki gece rüyasında görenlerin gerçek sınavda daha iyi sonuç aldığı bulunmuştur.",
+        "source_name": "Arnulf vd. (2014)",
+        "source_ref": "Arnulf vd. (2014), Will students pass a competitive exam that they failed in their dreams?, Consciousness and Cognition 29",
+        "source_type": "akademik",
+        "confidence": "yuksek",
+        "hassas": false
+      }
+    ]
+  }
+]

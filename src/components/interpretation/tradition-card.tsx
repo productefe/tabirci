@@ -8,6 +8,7 @@ import { WaterRing } from '@/components/interpretation/water-ring';
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { Icon } from '@/components/ui/icon';
 import { MIN_TOUCH } from '@/components/ui/tokens';
 import { Border, Radius, Spacing } from '@/constants/theme';
 import { useCredits } from '@/hooks/use-credits';
@@ -24,11 +25,20 @@ type TraditionCardProps = {
   saved?: DreamTraditionAnalysis;
   /** Stands out as the next step. */
   featured: boolean;
+  /** The dictionary has nothing here for this dream, so it is not offered. */
+  unreadable: boolean;
   reduced: boolean;
 };
 
 /** One other way to read the dream: locked, being written, or open in place. */
-export function TraditionCard({ dream, tradition, saved, featured, reduced }: TraditionCardProps) {
+export function TraditionCard({
+  dream,
+  tradition,
+  saved,
+  featured,
+  unreadable,
+  reduced,
+}: TraditionCardProps) {
   const theme = useTheme();
   const consent = useAiConsent();
   const { balance, cost } = useCredits();
@@ -39,6 +49,7 @@ export function TraditionCard({ dream, tradition, saved, featured, reduced }: Tr
 
   const analysis = request.status === 'done' ? request.analysis : (saved ?? null);
   const locked = !analysis && request.status === 'idle';
+  const unavailable = locked && unreadable;
   // Under way or failed: shown without another tap, also after coming back to the page.
   const pending = !analysis && !locked;
   const open = pending || (expanded && !locked);
@@ -62,7 +73,8 @@ export function TraditionCard({ dream, tradition, saved, featured, reduced }: Tr
     traditionRequests.start(dream, tradition.id);
   }
 
-  const state = analysis ? 'Açıldı' : locked ? `${cost} kredi` : null;
+  const price = locked && !unavailable ? `${cost} kredi` : null;
+  const summary = unavailable ? 'Bu rüyadaki semboller burada yok' : tradition.summary;
 
   return (
     <View
@@ -74,22 +86,30 @@ export function TraditionCard({ dream, tradition, saved, featured, reduced }: Tr
       ]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[tradition.title, tradition.summary, state].filter(Boolean).join('. ')}
-        accessibilityState={{ expanded: open, busy: request.status === 'running' }}
-        disabled={pending}
+        accessibilityLabel={[tradition.title, summary, price].filter(Boolean).join('. ')}
+        accessibilityState={{
+          expanded: unavailable ? undefined : open,
+          busy: request.status === 'running',
+          disabled: pending || unavailable,
+        }}
+        disabled={pending || unavailable}
         onPress={() => void press()}
         style={({ pressed }) => [styles.head, { opacity: pressed ? 0.7 : 1 }]}>
-        <TraditionMotif tradition={tradition.id} />
+        <View style={unavailable && styles.faded}>
+          <TraditionMotif tradition={tradition.id} />
+        </View>
         <View style={styles.copy}>
           <AppText variant="dreamTitle">{tradition.title}</AppText>
           <AppText variant="caption" tone="mist">
-            {tradition.summary}
+            {summary}
           </AppText>
         </View>
-        {state ? (
-          <AppText variant="label" tone={analysis ? 'primary' : 'gold'}>
-            {state}
+        {price ? (
+          <AppText variant="label" tone="gold">
+            {price}
           </AppText>
+        ) : analysis ? (
+          <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} color={theme.primary} />
         ) : null}
       </Pressable>
 
@@ -149,6 +169,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.three,
   },
   copy: { flex: 1, minWidth: 0, gap: Spacing.half },
+  faded: { opacity: 0.45 },
   body: {
     paddingVertical: Spacing.three,
     borderTopWidth: StyleSheet.hairlineWidth,

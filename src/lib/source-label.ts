@@ -18,11 +18,10 @@ export function sourceRef(source: AnalysisSource): string | null {
   return source.source_type === 'derleme' ? null : source.source_ref?.trim() || null;
 }
 
-/** Single card line: "Kaynak: Nablusî, Ta'tîrü'l-enâm · …" */
+/** Single card line with each work once: "Kaynak: Nablusî, Ta'tîrü'l-enâm · …" */
 export function sourceLine(sources: AnalysisSource[]): string {
-  const labels = sources.map((source) => {
-    const ref = source.source_type === 'cerceve' ? null : sourceRef(source);
-    return ref ? `${sourceName(source)}, ${ref}` : sourceName(source);
-  });
+  const labels = sources.map((source) =>
+    source.source_type === 'derleme' ? sourceName(source) : source.source_name.trim(),
+  );
   return `Kaynak: ${[...new Set(labels)].join(' · ')}`;
 }

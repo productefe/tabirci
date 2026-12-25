@@ -4,7 +4,7 @@
  * it directly.
  */
 
-import type { DreamTraditionAnalysis, TraditionId } from '@/lib/traditions';
+import type { DreamTraditionAnalysis, OtherTraditionId, TraditionId } from '@/lib/traditions';
 
 export type RequestState =
   | { status: 'idle' }
@@ -42,6 +42,37 @@ export function canInterpret(dream: RequestDream): boolean {
 /** The dictionary had no entry for any symbol: a fixed text, written without a model. */
 export function hasNoMatch(analysis: DreamTraditionAnalysis): boolean {
   return !analysis.matched_terms?.length && !analysis.model_version;
+}
+
+/** Also the order of preference when two traditions read equally many symbols. */
+const SUGGESTIONS: { id: OtherTraditionId; name: string }[] = [
+  { id: 'ibn_sina', name: 'Psikoloji' },
+  { id: 'mevlana', name: 'Tasavvuf' },
+  { id: 'uzak_dogu', name: 'Uzak Doğu' },
+];
+
+/** Where to look when the traditional reading found nothing; null when nowhere helps. */
+export function suggestTradition(
+  traditional: DreamTraditionAnalysis,
+): { id: OtherTraditionId; note: string } | null {
+  if (!hasNoMatch(traditional)) return null;
+  const counts = traditional.other_matches;
+  let best = SUGGESTIONS[0];
+  // Records from before the counts keep the psychology suggestion.
+  if (counts) {
+    const countOf = (id: OtherTraditionId) => counts[id] ?? 0;
+    for (const option of SUGGESTIONS) if (countOf(option.id) > countOf(best.id)) best = option;
+    if (countOf(best.id) === 0) return null;
+  }
+  return { id: best.id, note: `Bu rüyaya ${best.name} gözüyle bakabilirsin.` };
+}
+
+/** Known to have no entry for any symbol of this dream. */
+export function isUnreadableBy(
+  traditional: DreamTraditionAnalysis | undefined,
+  tradition: OtherTraditionId,
+): boolean {
+  return traditional?.other_matches?.[tradition] === 0;
 }
 
 export function paragraphs(text: string): string[] {

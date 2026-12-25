@@ -85,6 +85,7 @@ async function extractDreamData(transcript: string): Promise<{
   model: string;
 }> {
   const { content, model } = await completeJson(
+    "symbols",
     [
       {
         role: "system",
@@ -147,6 +148,7 @@ async function generateInterpretation(
     : formatRowsForPrompt(sources);
 
   const { content, model } = await completeJson(
+    "interpretation_free",
     [
       {
         role: "system",

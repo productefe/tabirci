@@ -15,7 +15,7 @@ import { consentStore } from '@/lib/consent-store';
 import { useAiConsent } from '@/providers/ai-consent-provider';
 
 const POINTS = [
-  { title: 'Ne gönderilir', body: 'Sesle anlatırsan ses kaydın ve rüya metnin.' },
+  { title: 'Ne gönderilir', body: 'Sesle anlatırsan ses kaydın, rüya metnin, seçtiğin duygu ve yoğunluğu.' },
   { title: 'Kime', body: 'OpenAI.' },
   { title: 'Neden', body: 'Sesini yazıya çevirmek ve rüyanın tabirini hazırlamak için.' },
 ];

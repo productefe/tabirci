@@ -35,6 +35,7 @@ yarn-error.*
 
 # scratch
 PLAN.md.tmp
+scripts/out/
 
 # supabase cli
 supabase/.temp/

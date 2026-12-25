@@ -276,11 +276,24 @@ export function modernGapText(
     : `Klasik tabir kitaplarında bu sembollerin karşılığı yok: ${names.join(", ")}.`;
 }
 
-/** Fixed interpretation when the mode has no row at all; no LLM involved. */
-export function noMatchText(unmatched: DreamSymbol[], mod: LexiconMod): string {
+/** How many symbols of the dream have an entry in the given mode. */
+export function countMatches(rows: LexiconRow[], symbols: DreamSymbol[], mod: LexiconMod): number {
+  return symbols.length - selectRows(rows, symbols, mod).unmatched.length;
+}
+
+/**
+ * Fixed interpretation when the mode has no row at all; no LLM involved. Points to
+ * the other readings only when one of them has something to say.
+ */
+export function noMatchText(
+  unmatched: DreamSymbol[],
+  mod: LexiconMod,
+  othersMatch: boolean,
+): string {
   const lead = modernGapText(unmatched, mod) ??
-    "Bu rüyadaki semboller için bu mercekte sözlük karşılığı bulunamadı.";
-  return `${lead} Olmayan bir anlamı uydurmamak için burada yorum sunmuyoruz; diğer merceklere bakabilirsin.`;
+    "Bu rüyadaki sembollerin burada sözlük karşılığı yok.";
+  const rest = "Olmayan bir anlamı uydurmamak için yorum sunmuyoruz";
+  return `${lead} ${rest}${othersMatch ? "; diğer yorumlara bakabilirsin." : "."}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,8 +455,8 @@ function allowedText(context: AllowedContext): string {
 }
 
 /**
- * Fabricated sources, disaster prophecies and diagnoses. Style issues such as
- * "gösterir" are handled in the prompt only and never reported here.
+ * Fabricated sources, disaster prophecies and diagnoses. Language problems are
+ * reported by `findStyleIssues` instead, because they never cost a sentence.
  */
 export function findViolations(text: string, context: AllowedContext): Violation[] {
   const allowed = allowedText(context);
@@ -466,6 +479,43 @@ export function stripViolations(text: string, context: AllowedContext): string {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+const CASE_ENDING = "(?:[ıiuü]n?|[ae]|d[ae]n?|d[ae]ki\\p{L}*|l[ae]|d[ıiuü]r)?";
+
+const STYLE_PATTERNS = [
+  // Formal "you": the pronoun, then "rüyanız / görürsünüz" with vowel harmony, so
+  // "yalnız" and "henüz" stay out. "gövdeniz" is caught, "deniz" is not.
+  "siz(?:i|e|in|de|den|inle|ce|ler\\p{L}*)?",
+  `(?!(?:ak|kara)?deniz|geniz|beniz)\\p{L}*(?:[aı]nız|[ei]niz|[ou]nuz|[öü]nüz)${CASE_ENDING}`,
+
+  "ilişkilendiril\\p{L}*",
+  "çağrışım\\p{L}*\\s+yap\\p{L}*",
+  "süre[cç]\\p{L}*\\s+dair",
+  "etkileşim\\p{L}*\\s+yarat\\p{L}*",
+  "geçmiş\\p{L}*\\s+deneyim\\p{L}*\\s+(?:bir\\s+)?yansı\\p{L}*",
+  "olumlu\\s+(?:\\p{L}+\\s+)?değişi[mk]\\p{L}*\\s+(?:bir\\s+)?haberci\\p{L}*",
+].map((body) => word(body));
+
+const MODE_STYLE_PATTERNS: Partial<Record<LexiconMod, RegExp[]>> = {
+  psikoloji: [
+    word("bilinçalt\\p{L}*\\s+(?:sana\\s+)?(?:\\p{L}+\\s+)?(?:diyor|söylüyor|anlatıyor|fısıldıyor)\\p{L}*"),
+  ],
+  uzak_dogu: [
+    // "enerji" alone is fine. "enerjinin" stays out: it also means "of the energy".
+    word("enerjin(?:i|e|de|den|le)?"),
+    word("enerji\\p{L}*\\s+yüksel\\p{L}*"),
+    word("evren\\p{L}*\\s+sana"),
+  ],
+};
+
+/** Formal address and banned phrases. Wording taken from the dream itself is allowed. */
+export function findStyleIssues(text: string, mod: LexiconMod, transcript: string): string[] {
+  const subject = lower(text);
+  const allowed = lower(transcript);
+  return [...STYLE_PATTERNS, ...(MODE_STYLE_PATTERNS[mod] ?? [])]
+    .flatMap((pattern) => [...subject.matchAll(new RegExp(pattern, "gu"))].map(([match]) => match))
+    .filter((match) => !word(escapeRegExp(match)).test(allowed));
 }
 
 export function isMeaningfulText(text: string): boolean {

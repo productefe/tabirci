@@ -5,7 +5,7 @@
  */
 
 /** Raise when the consent text changes in substance: everyone is asked once more. */
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;
 
 const TIMEOUT_MS = 6000;
 

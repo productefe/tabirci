@@ -6,6 +6,8 @@ export type AppIconName =
   | 'chevron'
   | 'chevronLeft'
   | 'chevronRight'
+  | 'chevronDown'
+  | 'chevronUp'
   | 'mic'
   | 'moon'
   | 'home'
@@ -29,6 +31,8 @@ const SYMBOLS: Record<AppIconName, SymbolViewProps['name']> = {
   chevron: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   chevronLeft: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
   chevronRight: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  chevronDown: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },
+  chevronUp: { ios: 'chevron.up', android: 'keyboard_arrow_up', web: 'keyboard_arrow_up' },
   mic: { ios: 'mic.fill', android: 'mic', web: 'mic' },
   moon: { ios: 'moon.stars', android: 'nightlight', web: 'nightlight' },
   home: { ios: 'house', android: 'home', web: 'home' },

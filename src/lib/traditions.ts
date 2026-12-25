@@ -27,6 +27,8 @@ export type DreamTraditionAnalysis = {
   matched_terms: MatchedTerm[];
   /** Missing or null on analyses saved before sources were added. */
   sources?: AnalysisSource[] | null;
+  /** Symbols each other tradition can read; only on newer `turk_islam` rows. */
+  other_matches?: Partial<Record<TraditionId, number>> | null;
   model_version: string | null;
   prompt_version: string | null;
   created_at: string;

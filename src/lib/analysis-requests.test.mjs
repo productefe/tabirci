@@ -13,10 +13,13 @@ import {
   canInterpret,
   createAnalysisRequests,
   hasNoMatch,
+  isUnreadableBy,
   paragraphs,
   REVEAL_TOTAL_MS,
   revealTiming,
+  suggestTradition,
 } from './analysis-requests.ts';
+import { sourceLine } from './source-label.ts';
 
 const DREAM = { id: 'd1', input_type: 'text', transcript: 'Bir kedi gördüm.', edited_transcript: null };
 const reading = (extra = {}) => ({
@@ -151,6 +154,55 @@ test('karşılıksız yorum tanınır, eski kayıtlar karışmaz', () => {
   assert.equal(hasNoMatch(reading({ matched_terms: null, model_version: null })), true);
   assert.equal(hasNoMatch(reading({ matched_terms: [] })), false);
   assert.equal(hasNoMatch(reading()), false);
+});
+
+const unmatched = (other_matches) =>
+  reading({ matched_terms: [], model_version: null, other_matches });
+
+test('en çok sembolü karşılayan mod önerilir; eşitlikte Psikoloji, Tasavvuf, Uzak Doğu', () => {
+  const id = (counts) => suggestTradition(unmatched(counts))?.id;
+  assert.equal(id({ ibn_sina: 1, mevlana: 2, uzak_dogu: 1 }), 'mevlana');
+  assert.equal(id({ ibn_sina: 1, mevlana: 1, uzak_dogu: 2 }), 'uzak_dogu');
+  assert.equal(id({ ibn_sina: 2, mevlana: 2, uzak_dogu: 2 }), 'ibn_sina');
+  assert.equal(id({ ibn_sina: 0, mevlana: 1, uzak_dogu: 1 }), 'mevlana');
+  assert.equal(
+    suggestTradition(unmatched({ mevlana: 1 })).note,
+    'Bu rüyaya Tasavvuf gözüyle bakabilirsin.',
+  );
+});
+
+test('karşılık varsa veya hiçbir modda yoksa öneri çıkmaz, eski kayıtta Psikoloji kalır', () => {
+  assert.equal(suggestTradition(reading({ other_matches: { ibn_sina: 3 } })), null);
+  assert.equal(suggestTradition(unmatched({ ibn_sina: 0, mevlana: 0, uzak_dogu: 0 })), null);
+  assert.equal(suggestTradition(unmatched(null)).id, 'ibn_sina');
+  assert.equal(suggestTradition(unmatched(undefined)).id, 'ibn_sina');
+});
+
+test('yalnızca karşılığı olmadığı bilinen kart kapanır', () => {
+  const traditional = reading({ other_matches: { ibn_sina: 0, mevlana: 1 } });
+  assert.equal(isUnreadableBy(traditional, 'ibn_sina'), true);
+  assert.equal(isUnreadableBy(traditional, 'mevlana'), false);
+  assert.equal(isUnreadableBy(reading(), 'ibn_sina'), false);
+  assert.equal(isUnreadableBy(undefined, 'ibn_sina'), false);
+});
+
+test('kaynak satırında yalnızca eser adı, bir kez yazar', () => {
+  const source = (source_name, source_ref, source_type = 'klasik_metin') => ({
+    sembol: 'x', source_name, source_ref, source_type,
+  });
+  assert.equal(
+    sourceLine([
+      source("Nablusî, Ta'tîrü'l-enâm", '«حية» maddesi'),
+      source("Nablusî, Ta'tîrü'l-enâm", '«دم» maddesi'),
+      source('Mevlânâ, Mesnevî', '1. defter, 72. bölüm (kuyuya bakan aslan) – Ganjoor numaralaması'),
+      source('Zhougong Jiemeng', '«龍蛇入門主得財»'),
+      source('Nielsen vd. (2003)', 'Nielsen vd. (2003), The Typical Dreams…', 'akademik'),
+      source('Yijing', '30. heksagram (Li, Ateş)', 'cerceve'),
+    ]),
+    "Kaynak: Nablusî, Ta'tîrü'l-enâm · Mevlânâ, Mesnevî · Zhougong Jiemeng · Nielsen vd. (2003) · Yijing",
+  );
+  // Titles of compilations stay hidden.
+  assert.equal(sourceLine([source('Bir site', 's. 3', 'derleme')]), 'Kaynak: Geleneksel tabir derlemesi');
 });
 
 test('paragraflar en fazla 600 ms içinde belirir', () => {

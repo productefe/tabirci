@@ -47,7 +47,8 @@ export function SourceLine({ sources }: { sources?: AnalysisSource[] | null }) {
               <AppText variant="caption">{sourceName(source)}</AppText>
               {ref ? (
                 <AppText variant="caption" tone="mist">
-                  {ref}
+                  {/* A leading mark keeps "«حية» maddesi" left to right. */}
+                  {`\u200E${ref}`}
                 </AppText>
               ) : null}
             </View>

@@ -18,7 +18,7 @@ import { Spacing } from '@/constants/theme';
 import { useCredits } from '@/hooks/use-credits';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
-import { canInterpret, hasNoMatch } from '@/lib/analysis-requests';
+import { canInterpret, isUnreadableBy, suggestTradition } from '@/lib/analysis-requests';
 import { fetchDreamPage, type DreamPage } from '@/lib/interpretations';
 import { useTraditionRequest } from '@/lib/tradition-requests';
 import { OTHER_TRADITIONS } from '@/lib/traditions';
@@ -132,17 +132,15 @@ function DreamReading({ page }: { page: DreamPage }) {
 
   const request = useTraditionRequest(dream.id, 'turk_islam');
   const traditional = request.status === 'done' ? request.analysis : savedFor('turk_islam');
-  const suggestPsychology = traditional ? hasNoMatch(traditional) : false;
-  const cards = suggestPsychology
-    ? [...OTHER_TRADITIONS].sort(
-        (a, b) => Number(b.id === 'ibn_sina') - Number(a.id === 'ibn_sina'),
-      )
-    : OTHER_TRADITIONS;
+  const suggested = traditional ? suggestTradition(traditional)?.id : undefined;
+  const cards = [...OTHER_TRADITIONS].sort(
+    (a, b) => Number(b.id === suggested) - Number(a.id === suggested),
+  );
 
   const readable = canInterpret(dream) || analyses.length > 0 || legacyText !== null;
 
   return (
-    <Screen edges={['bottom']} scroll contentStyle={styles.content}>
+    <Screen edges={[]} scroll fadeEdges contentStyle={styles.content}>
       <DreamSummary dream={dream} />
 
       {readable ? (
@@ -163,7 +161,8 @@ function DreamReading({ page }: { page: DreamPage }) {
                 dream={dream}
                 tradition={tradition}
                 saved={savedFor(tradition.id)}
-                featured={suggestPsychology && tradition.id === 'ibn_sina'}
+                featured={tradition.id === suggested}
+                unreadable={isUnreadableBy(traditional, tradition.id)}
                 reduced={reduced}
               />
             ))}

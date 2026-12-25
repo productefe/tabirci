@@ -28,18 +28,38 @@ export type LlmJsonResult = {
   model: string;
 };
 
-const DEFAULT_MODEL = "gpt-4o-mini";
+export type LlmTask = "symbols" | "interpretation_free" | "interpretation_paid";
 
-export async function completeJson(
+const LUNA = "gpt-6-luna";
+
+/** Edge Function secret that names the model, and the model used without it. */
+const MODELS: Record<LlmTask, { secret: string; preset: string }> = {
+  symbols: { secret: "SYMBOL_MODEL", preset: LUNA },
+  interpretation_free: { secret: "INTERPRETATION_MODEL_FREE", preset: LUNA },
+  interpretation_paid: { secret: "INTERPRETATION_MODEL_PAID", preset: "gpt-6.2-sol" },
+};
+
+/** After this long a paid reading is handed to Luna; Sol usually answers in 3-5 seconds. */
+const PAID_TIMEOUT_MS = 20_000;
+
+/** The only GPT-6 models in use that accept "none", which is what allows `temperature`. */
+const NO_REASONING = new Set([LUNA, "gpt-6.1-terra"]);
+
+/** GPT-4 models do not know `reasoning_effort`; GPT-6.2 Sol rejects "none". */
+function modelParams(model: string, temperature: number) {
+  if (model.startsWith("gpt-4")) return { temperature };
+  if (NO_REASONING.has(model)) return { reasoning_effort: "none", temperature };
+  return { reasoning_effort: "low" };
+}
+
+/** Throws on an HTTP error, a timeout, an empty answer and malformed JSON. */
+async function request(
+  apiKey: string,
+  model: string,
   messages: ChatMessage[],
-  options?: { model?: string; temperature?: number },
+  temperature: number,
+  timeoutMs?: number,
 ): Promise<LlmJsonResult> {
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
-  if (!apiKey) {
-    throw new Error("OPENAI_API_KEY tanımlı değil.");
-  }
-
-  const model = options?.model ?? DEFAULT_MODEL;
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -48,10 +68,15 @@ export async function completeJson(
     },
     body: JSON.stringify({
       model,
-      temperature: options?.temperature ?? 0.3,
+      ...modelParams(model, temperature),
       response_format: { type: "json_object" },
-      messages,
+      // Reasoning models take their instructions from "developer"; it replaces "system".
+      messages: messages.map(({ role, content }) => ({
+        role: role === "system" ? "developer" : role,
+        content,
+      })),
     }),
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
   });
 
   if (!response.ok) {
@@ -64,8 +89,32 @@ export async function completeJson(
   if (!content) {
     throw new Error("LLM boş yanıt döndü.");
   }
+  parseJsonObject(content);
 
   return { content, model };
+}
+
+/** `model` in the result is the one that answered. */
+export async function completeJson(
+  task: LlmTask,
+  messages: ChatMessage[],
+  options: { temperature: number },
+): Promise<LlmJsonResult> {
+  const apiKey = Deno.env.get("OPENAI_API_KEY");
+  if (!apiKey) {
+    throw new Error("OPENAI_API_KEY tanımlı değil.");
+  }
+
+  const model = Deno.env.get(MODELS[task].secret)?.trim() || MODELS[task].preset;
+  if (task !== "interpretation_paid" || model === LUNA) {
+    return await request(apiKey, model, messages, options.temperature);
+  }
+  try {
+    return await request(apiKey, model, messages, options.temperature, PAID_TIMEOUT_MS);
+  } catch {
+    console.error("paid model failed, trying luna");
+    return await request(apiKey, LUNA, messages, options.temperature);
+  }
 }
 
 export function parseJsonObject<T>(raw: string): T {
@@ -351,11 +400,24 @@ export function modernGapText(
     : `Klasik tabir kitaplarında bu sembollerin karşılığı yok: ${names.join(", ")}.`;
 }
 
-/** Fixed interpretation when the mode has no row at all; no LLM involved. */
-export function noMatchText(unmatched: DreamSymbol[], mod: LexiconMod): string {
+/** How many symbols of the dream have an entry in the given mode. */
+export function countMatches(rows: LexiconRow[], symbols: DreamSymbol[], mod: LexiconMod): number {
+  return symbols.length - selectRows(rows, symbols, mod).unmatched.length;
+}
+
+/**
+ * Fixed interpretation when the mode has no row at all; no LLM involved. Points to
+ * the other readings only when one of them has something to say.
+ */
+export function noMatchText(
+  unmatched: DreamSymbol[],
+  mod: LexiconMod,
+  othersMatch: boolean,
+): string {
   const lead = modernGapText(unmatched, mod) ??
-    "Bu rüyadaki semboller için bu mercekte sözlük karşılığı bulunamadı.";
-  return `${lead} Olmayan bir anlamı uydurmamak için burada yorum sunmuyoruz; diğer merceklere bakabilirsin.`;
+    "Bu rüyadaki sembollerin burada sözlük karşılığı yok.";
+  const rest = "Olmayan bir anlamı uydurmamak için yorum sunmuyoruz";
+  return `${lead} ${rest}${othersMatch ? "; diğer yorumlara bakabilirsin." : "."}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -517,8 +579,8 @@ function allowedText(context: AllowedContext): string {
 }
 
 /**
- * Fabricated sources, disaster prophecies and diagnoses. Style issues such as
- * "gösterir" are handled in the prompt only and never reported here.
+ * Fabricated sources, disaster prophecies and diagnoses. Language problems are
+ * reported by `findStyleIssues` instead, because they never cost a sentence.
  */
 export function findViolations(text: string, context: AllowedContext): Violation[] {
   const allowed = allowedText(context);
@@ -541,6 +603,43 @@ export function stripViolations(text: string, context: AllowedContext): string {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+const CASE_ENDING = "(?:[ıiuü]n?|[ae]|d[ae]n?|d[ae]ki\\p{L}*|l[ae]|d[ıiuü]r)?";
+
+const STYLE_PATTERNS = [
+  // Formal "you": the pronoun, then "rüyanız / görürsünüz" with vowel harmony, so
+  // "yalnız" and "henüz" stay out. "gövdeniz" is caught, "deniz" is not.
+  "siz(?:i|e|in|de|den|inle|ce|ler\\p{L}*)?",
+  `(?!(?:ak|kara)?deniz|geniz|beniz)\\p{L}*(?:[aı]nız|[ei]niz|[ou]nuz|[öü]nüz)${CASE_ENDING}`,
+
+  "ilişkilendiril\\p{L}*",
+  "çağrışım\\p{L}*\\s+yap\\p{L}*",
+  "süre[cç]\\p{L}*\\s+dair",
+  "etkileşim\\p{L}*\\s+yarat\\p{L}*",
+  "geçmiş\\p{L}*\\s+deneyim\\p{L}*\\s+(?:bir\\s+)?yansı\\p{L}*",
+  "olumlu\\s+(?:\\p{L}+\\s+)?değişi[mk]\\p{L}*\\s+(?:bir\\s+)?haberci\\p{L}*",
+].map((body) => word(body));
+
+const MODE_STYLE_PATTERNS: Partial<Record<LexiconMod, RegExp[]>> = {
+  psikoloji: [
+    word("bilinçalt\\p{L}*\\s+(?:sana\\s+)?(?:\\p{L}+\\s+)?(?:diyor|söylüyor|anlatıyor|fısıldıyor)\\p{L}*"),
+  ],
+  uzak_dogu: [
+    // "enerji" alone is fine. "enerjinin" stays out: it also means "of the energy".
+    word("enerjin(?:i|e|de|den|le)?"),
+    word("enerji\\p{L}*\\s+yüksel\\p{L}*"),
+    word("evren\\p{L}*\\s+sana"),
+  ],
+};
+
+/** Formal address and banned phrases. Wording taken from the dream itself is allowed. */
+export function findStyleIssues(text: string, mod: LexiconMod, transcript: string): string[] {
+  const subject = lower(text);
+  const allowed = lower(transcript);
+  return [...STYLE_PATTERNS, ...(MODE_STYLE_PATTERNS[mod] ?? [])]
+    .flatMap((pattern) => [...subject.matchAll(new RegExp(pattern, "gu"))].map(([match]) => match))
+    .filter((match) => !word(escapeRegExp(match)).test(allowed));
 }
 
 export function isMeaningfulText(text: string): boolean {
@@ -622,6 +721,7 @@ async function extractDreamData(transcript: string): Promise<{
   model: string;
 }> {
   const { content, model } = await completeJson(
+    "symbols",
     [
       {
         role: "system",
@@ -684,6 +784,7 @@ async function generateInterpretation(
     : formatRowsForPrompt(sources);
 
   const { content, model } = await completeJson(
+    "interpretation_free",
     [
       {
         role: "system",
