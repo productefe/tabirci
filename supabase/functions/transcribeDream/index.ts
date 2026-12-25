@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { CONSENT_REQUIRED, hasAiConsent } from "../_shared/consent.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -8,16 +9,14 @@ const corsHeaders = {
 };
 
 const DAILY_VOICE_LIMIT = 10;
+/** The length comes from the app; the cap keeps a made-up value out of the statistics. */
+const MAX_SECONDS = 3600;
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-}
-
-function todayUtcDate(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 Deno.serve(async (req: Request) => {
@@ -63,28 +62,29 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json();
     const path = String(body?.path ?? "");
-    const durationSeconds = Math.max(1, Math.round(Number(body?.durationSeconds ?? 1)));
+    const durationSeconds = Math.min(
+      MAX_SECONDS,
+      Math.max(1, Math.round(Number(body?.durationSeconds) || 1)),
+    );
 
     if (!path || !path.startsWith(`${user.id}/`)) {
       return jsonResponse({ error: "Geçersiz ses dosyası yolu." }, 400);
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
-    const date = todayUtcDate();
 
-    const { data: quotaRow, error: quotaReadError } = await admin
-      .from("usage_quotas")
-      .select("user_id, date, interpretations_used, stt_seconds_used, stt_calls_used")
-      .eq("user_id", user.id)
-      .eq("date", date)
-      .maybeSingle();
+    if (!hasAiConsent(user)) return jsonResponse(CONSENT_REQUIRED, 403);
 
-    if (quotaReadError) {
-      return jsonResponse({ error: quotaReadError.message }, 500);
+    // Counted before anything is sent, so parallel requests cannot pass the limit.
+    const { data: quotaDate, error: quotaError } = await admin.rpc("claim_voice_quota", {
+      p_user_id: user.id,
+      p_seconds: durationSeconds,
+      p_limit: DAILY_VOICE_LIMIT,
+    });
+    if (quotaError) {
+      return jsonResponse({ error: quotaError.message }, 500);
     }
-
-    const usedCalls = quotaRow?.stt_calls_used ?? 0;
-    if (usedCalls >= DAILY_VOICE_LIMIT) {
+    if (!quotaDate) {
       return jsonResponse(
         {
           error: `Günlük sesli kayıt kotası doldu (${DAILY_VOICE_LIMIT}/gün). Yarın tekrar dene.`,
@@ -93,68 +93,66 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { data: fileData, error: downloadError } = await admin.storage
-      .from("dream-audio")
-      .download(path);
+    let transcribed = false;
+    try {
+      const { data: fileData, error: downloadError } = await admin.storage
+        .from("dream-audio")
+        .download(path);
 
-    if (downloadError || !fileData) {
-      return jsonResponse(
-        { error: downloadError?.message ?? "Ses dosyası indirilemedi." },
-        400,
+      if (downloadError || !fileData) {
+        return jsonResponse(
+          { error: downloadError?.message ?? "Ses dosyası indirilemedi." },
+          400,
+        );
+      }
+
+      const form = new FormData();
+      form.append(
+        "file",
+        new File([fileData], path.split("/").pop() ?? "dream.m4a", {
+          type: fileData.type || "audio/mp4",
+        }),
       );
-    }
+      form.append("model", "whisper-1");
+      form.append("language", "tr");
+      form.append("response_format", "json");
 
-    const form = new FormData();
-    form.append(
-      "file",
-      new File([fileData], path.split("/").pop() ?? "dream.m4a", {
-        type: fileData.type || "audio/mp4",
-      }),
-    );
-    form.append("model", "whisper-1");
-    form.append("language", "tr");
-    form.append("response_format", "json");
-
-    const whisperResponse = await fetch(
-      "https://api.openai.com/v1/audio/transcriptions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${openaiKey}`,
+      const whisperResponse = await fetch(
+        "https://api.openai.com/v1/audio/transcriptions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${openaiKey}`,
+          },
+          body: form,
         },
-        body: form,
-      },
-    );
-
-    if (!whisperResponse.ok) {
-      const detail = await whisperResponse.text();
-      return jsonResponse(
-        { error: `Whisper hatası: ${whisperResponse.status} ${detail}` },
-        502,
       );
+
+      if (!whisperResponse.ok) {
+        const detail = await whisperResponse.text();
+        return jsonResponse(
+          { error: `Whisper hatası: ${whisperResponse.status} ${detail}` },
+          502,
+        );
+      }
+
+      const whisperJson = await whisperResponse.json();
+      const transcript = String(whisperJson.text ?? "").trim();
+      transcribed = true;
+
+      await admin.storage.from("dream-audio").remove([path]);
+
+      return jsonResponse({ transcript, durationSeconds });
+    } finally {
+      if (!transcribed) {
+        const { error: refundError } = await admin.rpc("refund_voice_quota", {
+          p_user_id: user.id,
+          p_date: quotaDate,
+          p_seconds: durationSeconds,
+        });
+        if (refundError) console.error("voice refund failed", refundError.code);
+      }
     }
-
-    const whisperJson = await whisperResponse.json();
-    const transcript = String(whisperJson.text ?? "").trim();
-
-    await admin.storage.from("dream-audio").remove([path]);
-
-    const { error: quotaWriteError } = await admin.from("usage_quotas").upsert(
-      {
-        user_id: user.id,
-        date,
-        interpretations_used: quotaRow?.interpretations_used ?? 0,
-        stt_seconds_used: (quotaRow?.stt_seconds_used ?? 0) + durationSeconds,
-        stt_calls_used: usedCalls + 1,
-      },
-      { onConflict: "user_id,date" },
-    );
-
-    if (quotaWriteError) {
-      return jsonResponse({ error: quotaWriteError.message }, 500);
-    }
-
-    return jsonResponse({ transcript, durationSeconds });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Bilinmeyen hata";
     return jsonResponse({ error: message }, 500);

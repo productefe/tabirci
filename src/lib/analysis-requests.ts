@@ -31,6 +31,8 @@ type RequestDeps = {
 
 const IDLE: RequestState = { status: 'idle' };
 const FAILED_TEXT = 'Tabir şu an hazırlanamadı.';
+/** Refusals whose text from the server is shown as it is. */
+const REFUSAL_CODES: readonly unknown[] = ['daily_limit', 'consent_required'];
 const MIN_TEXT = 3;
 
 /** Feeling-only entries and empty texts are never interpreted. */
@@ -127,13 +129,14 @@ export function createAnalysisRequests({
     try {
       set({ status: 'done', analysis: await generate(dreamId, tradition), seen: false });
     } catch (error) {
-      console.warn('interpretation request', (error as Error).message);
+      const { message, code } = error as Error & { code?: unknown };
+      console.warn('interpretation request', message);
       // The connection may have dropped after the server had finished.
       const saved = await loadSaved(dreamId, tradition).catch(() => null);
       set(
         saved
           ? { status: 'done', analysis: saved, seen: false }
-          : { status: 'failed', message: FAILED_TEXT },
+          : { status: 'failed', message: REFUSAL_CODES.includes(code) ? message : FAILED_TEXT },
       );
     }
   }

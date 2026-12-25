@@ -104,7 +104,8 @@ export async function analyzeTradition(
       try {
         const payload = await context.json();
         if (payload?.error) {
-          return { data: null, error: new Error(String(payload.error)) };
+          const failure = new Error(String(payload.error));
+          return { data: null, error: Object.assign(failure, { code: payload.code }) };
         }
       } catch {
         // fall through

@@ -16,7 +16,9 @@ import {
   selectRows,
   type UsedRow,
 } from "../_shared/lexicon.ts";
+import { CONSENT_REQUIRED, hasAiConsent } from "../_shared/consent.ts";
 import type { DreamInput, Tradition } from "./prompts.ts";
+import { claimReading, DAILY_LIMIT_REACHED, dailyLimits, settleReading } from "./quota.ts";
 import { extractSymbols, interpretWithRules, TRADITION_MODS } from "./reading.ts";
 
 const PROMPT_VERSION = "tradition-v3";
@@ -101,16 +103,20 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Rüya metni çok kısa." }, 400);
     }
 
-    const { data: existing } = await admin
-      .from("dream_tradition_analyses")
-      .select("*")
-      .eq("dream_id", dreamId)
-      .eq("tradition", tradition)
-      .maybeSingle();
+    const findSaved = () =>
+      admin
+        .from("dream_tradition_analyses")
+        .select("*")
+        .eq("dream_id", dreamId)
+        .eq("tradition", tradition)
+        .maybeSingle();
 
+    const { data: existing } = await findSaved();
     if (existing) {
       return jsonResponse({ analysis: existing, reused: true });
     }
+
+    if (!hasAiConsent(user)) return jsonResponse(CONSENT_REQUIRED, 403);
 
     // Credits gated — never deduct while CREDITS_ENABLED is false
     if (CREDITS_ENABLED) {
@@ -125,130 +131,134 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    let symbols: DreamSymbol[];
+    const claim = await claimReading(
+      admin,
+      { userId: user.id, dreamId, tradition },
+      dailyLimits(Deno.env.get("DAILY_TRADITION_LIMIT")),
+    );
+    if (claim.status === "limit") return jsonResponse(DAILY_LIMIT_REACHED, 429);
+    if (claim.status !== "claimed") {
+      const { data: finished } = await findSaved();
+      return finished
+        ? jsonResponse({ analysis: finished, reused: true })
+        : jsonResponse({ error: GENERATION_FAILED_TEXT }, 503);
+    }
+
+    let keep = false;
     try {
-      symbols = await extractSymbols(transcript);
-    } catch {
-      console.error("symbol extraction failed");
-      return jsonResponse({ error: LOOKUP_FAILED_TEXT }, 503);
-    }
-
-    const lookup = await lookupLexicon(admin, buildTerms(symbols));
-    if (lookup.failed) {
-      return jsonResponse({ error: LOOKUP_FAILED_TEXT }, 503);
-    }
-
-    const mod = TRADITION_MODS[tradition];
-    const { rows, unmatched } = selectRows(lookup.rows, symbols, mod);
-
-    // The lookup already covers every mode, so the others are counted without another call.
-    const otherMatches: Partial<Record<Tradition, number>> = {};
-    for (const other of Object.keys(TRADITION_MODS) as Tradition[]) {
-      if (other === tradition) continue;
-      otherMatches[other] = countMatches(lookup.rows, symbols, TRADITION_MODS[other]);
-    }
-
-    let interpretationText: string;
-    let matchRationale: string;
-    let used: UsedRow[] = [];
-    let model: string | null = null;
-
-    if (rows.length === 0) {
-      interpretationText = noMatchText(
-        unmatched,
-        mod,
-        Object.values(otherMatches).some((count) => count > 0),
-      );
-      matchRationale = "Rüyadaki sembollerin sözlükte karşılığı yok.";
-    } else {
+      let symbols: DreamSymbol[];
       try {
-        const dreamInput: DreamInput = {
-          transcript,
-          emotion: dream.main_emotion,
-          intensity: dream.intensity,
-        };
-        const reading = await interpretWithRules(tradition, dreamInput, rows, unmatched);
-        interpretationText = reading.interpretation;
-        matchRationale = reading.match_rationale;
-        used = reading.used;
-        model = reading.model;
+        symbols = await extractSymbols(transcript);
       } catch {
-        console.error("tradition interpretation failed");
-        return jsonResponse({ error: GENERATION_FAILED_TEXT }, 503);
+        console.error("symbol extraction failed");
+        return jsonResponse({ error: LOOKUP_FAILED_TEXT }, 503);
       }
-      if (!isMeaningfulText(interpretationText)) {
-        return jsonResponse({ error: GENERATION_FAILED_TEXT }, 503);
+
+      const lookup = await lookupLexicon(admin, buildTerms(symbols));
+      if (lookup.failed) {
+        return jsonResponse({ error: LOOKUP_FAILED_TEXT }, 503);
       }
-      const gap = modernGapText(unmatched, mod);
-      if (gap) interpretationText = `${interpretationText}\n\n${gap}`;
-    }
 
-    // Built from lexicon rows, never from model text.
-    const usedRows = used.map((u) => u.row);
-    const matched_terms = buildMatchedTerms(used);
+      const mod = TRADITION_MODS[tradition];
+      const { rows, unmatched } = selectRows(lookup.rows, symbols, mod);
 
-    const { data: saved, error: saveError } = await admin
-      .from("dream_tradition_analyses")
-      .upsert(
-        {
-          dream_id: dreamId,
-          tradition,
-          interpretation_text: interpretationText,
-          match_rationale: matchRationale ||
-            "Eşleştirme gerekçesi üretilmedi.",
-          matched_terms,
-          sources: buildSources(usedRows),
-          // Only the reading that opens first decides which one to suggest next.
-          other_matches: tradition === "turk_islam" ? otherMatches : null,
-          model_version: model,
-          prompt_version: PROMPT_VERSION,
-        },
-        { onConflict: "dream_id,tradition" },
-      )
-      .select("*")
-      .single();
+      // The lookup already covers every mode, so the others are counted without another call.
+      const otherMatches: Partial<Record<Tradition, number>> = {};
+      for (const other of Object.keys(TRADITION_MODS) as Tradition[]) {
+        if (other === tradition) continue;
+        otherMatches[other] = countMatches(lookup.rows, symbols, TRADITION_MODS[other]);
+      }
 
-    if (saveError) {
-      return jsonResponse({ error: saveError.message }, 500);
-    }
+      let interpretationText: string;
+      let matchRationale: string;
+      let used: UsedRow[] = [];
+      let model: string | null = null;
 
-    if (CREDITS_ENABLED) {
-      const date = new Date().toISOString().slice(0, 10);
-      const { data: quota } = await admin
-        .from("usage_quotas")
-        .select("interpretations_used, stt_seconds_used, stt_calls_used, tradition_analyses_used")
-        .eq("user_id", user.id)
-        .eq("date", date)
+      if (rows.length === 0) {
+        interpretationText = noMatchText(
+          unmatched,
+          mod,
+          Object.values(otherMatches).some((count) => count > 0),
+        );
+        matchRationale = "Rüyadaki sembollerin sözlükte karşılığı yok.";
+      } else {
+        try {
+          const dreamInput: DreamInput = {
+            transcript,
+            emotion: dream.main_emotion,
+            intensity: dream.intensity,
+          };
+          const reading = await interpretWithRules(tradition, dreamInput, rows, unmatched);
+          interpretationText = reading.interpretation;
+          matchRationale = reading.match_rationale;
+          used = reading.used;
+          model = reading.model;
+        } catch {
+          console.error("tradition interpretation failed");
+          return jsonResponse({ error: GENERATION_FAILED_TEXT }, 503);
+        }
+        if (!isMeaningfulText(interpretationText)) {
+          return jsonResponse({ error: GENERATION_FAILED_TEXT }, 503);
+        }
+        const gap = modernGapText(unmatched, mod);
+        if (gap) interpretationText = `${interpretationText}\n\n${gap}`;
+      }
+
+      // Built from lexicon rows, never from model text.
+      const usedRows = used.map((u) => u.row);
+      const matched_terms = buildMatchedTerms(used);
+
+      const { data: inserted, error: saveError } = await admin
+        .from("dream_tradition_analyses")
+        .upsert(
+          {
+            dream_id: dreamId,
+            tradition,
+            interpretation_text: interpretationText,
+            match_rationale: matchRationale ||
+              "Eşleştirme gerekçesi üretilmedi.",
+            matched_terms,
+            sources: buildSources(usedRows),
+            // Only the reading that opens first decides which one to suggest next.
+            other_matches: tradition === "turk_islam" ? otherMatches : null,
+            model_version: model,
+            prompt_version: PROMPT_VERSION,
+          },
+          // The first saved reading stays, even if a slower request finishes later.
+          { onConflict: "dream_id,tradition", ignoreDuplicates: true },
+        )
+        .select("*")
         .maybeSingle();
 
-      await admin.from("usage_quotas").upsert(
-        {
-          user_id: user.id,
-          date,
-          interpretations_used: quota?.interpretations_used ?? 0,
-          stt_seconds_used: quota?.stt_seconds_used ?? 0,
-          stt_calls_used: quota?.stt_calls_used ?? 0,
-          tradition_analyses_used: (quota?.tradition_analyses_used ?? 0) + 1,
-        },
-        { onConflict: "user_id,date" },
-      );
-
-      // The fixed "no match" text has no model and costs no credit.
-      if (model !== null) {
-        const { data: profile } = await admin
-          .from("profiles")
-          .select("credits_balance")
-          .eq("id", user.id)
-          .maybeSingle();
-        const balance = Math.max(0, (profile?.credits_balance ?? 0) - 1);
-        await admin
-          .from("profiles")
-          .update({ credits_balance: balance })
-          .eq("id", user.id);
+      if (saveError) {
+        return jsonResponse({ error: saveError.message }, 500);
       }
-    }
+      // The fixed "no match" text is free; its attempt stays counted.
+      keep = model !== null;
 
-    return jsonResponse({ analysis: saved, reused: false });
+      const saved = inserted ?? (await findSaved()).data;
+      if (!saved) return jsonResponse({ error: GENERATION_FAILED_TEXT }, 503);
+
+      if (CREDITS_ENABLED) {
+        // The fixed "no match" text has no model and costs no credit.
+        if (model !== null) {
+          const { data: profile } = await admin
+            .from("profiles")
+            .select("credits_balance")
+            .eq("id", user.id)
+            .maybeSingle();
+          const balance = Math.max(0, (profile?.credits_balance ?? 0) - 1);
+          await admin
+            .from("profiles")
+            .update({ credits_balance: balance })
+            .eq("id", user.id);
+        }
+      }
+
+      return jsonResponse({ analysis: saved, reused: false });
+    } finally {
+      await settleReading(admin, claim.token, keep);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Bilinmeyen hata";
     return jsonResponse({ error: message }, 500);

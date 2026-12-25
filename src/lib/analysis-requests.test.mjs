@@ -113,6 +113,21 @@ test('"sadece his" ve boş metin için istek gitmez', async () => {
   assert.equal(calls.length, 0);
 });
 
+test('sınır ve onay metni sunucudan gelir, diğer hatalar genel metinle görünür', async () => {
+  const limit = 'Bugünlük yorum sınırına ulaştın, yarın devam edebilirsin.';
+  const shown = async (error) => {
+    const { requests, calls } = setup();
+    requests.start(DREAM, 'turk_islam');
+    await settle();
+    calls[0].reject(error);
+    await settle();
+    return requests.get('d1', 'turk_islam').message;
+  };
+  assert.equal(await shown(Object.assign(new Error(limit), { code: 'daily_limit' })), limit);
+  assert.equal(await shown(Object.assign(new Error('Onay yok'), { code: 'consent_required' })), 'Onay yok');
+  assert.equal(await shown(new Error('Sözlüğe ulaşılamadı')), 'Tabir şu an hazırlanamadı.');
+});
+
 test('onay yoksa metin gönderilmez', async () => {
   const refused = setup({ authorize: async () => { throw new ConsentError('refused'); } });
   refused.requests.start(DREAM, 'turk_islam');
