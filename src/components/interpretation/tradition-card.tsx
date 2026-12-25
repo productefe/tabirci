@@ -10,6 +10,7 @@ import { AppText } from '@/components/ui/app-text';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Icon } from '@/components/ui/icon';
 import { MIN_TOUCH } from '@/components/ui/tokens';
+import { CREDITS_UI_ENABLED } from '@/constants/features';
 import { Border, Radius, Spacing } from '@/constants/theme';
 import { useCredits } from '@/hooks/use-credits';
 import { useTheme } from '@/hooks/use-theme';
@@ -61,7 +62,9 @@ export function TraditionCard({
     }
     setError(null);
     try {
-      if (await consent.ensure()) setOffering(true);
+      if (!(await consent.ensure())) return;
+      if (CREDITS_UI_ENABLED) setOffering(true);
+      else unlock();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -73,7 +76,8 @@ export function TraditionCard({
     traditionRequests.start(dream, tradition.id);
   }
 
-  const price = locked && !unavailable ? `${cost} kredi` : null;
+  const available = locked && !unavailable;
+  const price = CREDITS_UI_ENABLED && available ? `${cost} kredi` : null;
   const summary = unavailable ? 'Bu rüyadaki semboller burada yok' : tradition.summary;
 
   return (
@@ -108,7 +112,7 @@ export function TraditionCard({
           <AppText variant="label" tone="gold">
             {price}
           </AppText>
-        ) : analysis ? (
+        ) : analysis || available ? (
           <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} color={theme.primary} />
         ) : null}
       </Pressable>
@@ -141,16 +145,18 @@ export function TraditionCard({
         </View>
       ) : null}
 
-      <BottomSheet visible={offering} title={tradition.title} onClose={() => setOffering(false)}>
-        <View style={styles.offer}>
-          <View>
-            <AppText variant="body">{`Bu tabiri açmak için ${cost} kredi gerekiyor.`}</AppText>
-            <AppText variant="body" tone="mist">{`${balance} kredin var.`}</AppText>
+      {CREDITS_UI_ENABLED ? (
+        <BottomSheet visible={offering} title={tradition.title} onClose={() => setOffering(false)}>
+          <View style={styles.offer}>
+            <View>
+              <AppText variant="body">{`Bu tabiri açmak için ${cost} kredi gerekiyor.`}</AppText>
+              <AppText variant="body" tone="mist">{`${balance} kredin var.`}</AppText>
+            </View>
+            <AppButton label={`${cost} kredi ile aç`} onPress={unlock} />
+            <AppButton label="Vazgeç" variant="ghost" onPress={() => setOffering(false)} />
           </View>
-          <AppButton label={`${cost} kredi ile aç`} onPress={unlock} />
-          <AppButton label="Vazgeç" variant="ghost" onPress={() => setOffering(false)} />
-        </View>
-      </BottomSheet>
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }

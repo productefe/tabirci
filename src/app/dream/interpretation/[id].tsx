@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/icon';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Screen } from '@/components/ui/screen';
 import { MIN_TOUCH } from '@/components/ui/tokens';
+import { CREDITS_UI_ENABLED } from '@/constants/features';
 import { Spacing } from '@/constants/theme';
 import { useCredits } from '@/hooks/use-credits';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -68,7 +69,7 @@ export default function InterpretationScreen() {
         options={{
           title: 'Yorum',
           headerLeft: () => <BackButton />,
-          headerRight: () => <CreditBadge />,
+          headerRight: CREDITS_UI_ENABLED ? () => <CreditBadge /> : undefined,
         }}
       />
       <Interpretation key={id} id={id} />

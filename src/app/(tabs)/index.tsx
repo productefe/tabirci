@@ -21,6 +21,7 @@ import { Pill } from '@/components/ui/chip';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { HIT_SLOP } from '@/components/ui/tokens';
+import { CREDITS_UI_ENABLED } from '@/constants/features';
 import { MaxContentWidth, Radius, Spacing, Type } from '@/constants/theme';
 import { useCredits } from '@/hooks/use-credits';
 import { TabBarChromeHeight } from '@/hooks/use-tab-screen-bottom-inset';
@@ -118,7 +119,7 @@ export default function TodayScreen() {
         <AppText variant="subtitle" tone="primary">
           Tabirci
         </AppText>
-        <Pill label={`${credits.balance} kredi`} gold />
+        {CREDITS_UI_ENABLED ? <Pill label={`${credits.balance} kredi`} gold /> : null}
       </View>
 
       <View style={styles.greeting}>
