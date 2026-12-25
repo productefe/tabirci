@@ -1,24 +1,28 @@
 {
   "expo": {
-    "name": "tabirci",
+    "name": "Tabirci",
     "slug": "tabirci",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tabirci",
     "userInterfaceStyle": "light",
+    "locales": {
+      "tr": "./languages/tr.json"
+    },
     "ios": {
-      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.efesurucu.tabirci",
+      "icon": "./assets/images/icon.png",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "Rüyalarını sesle kaydetmek için mikrofona ihtiyaç var.",
-        "NSUserNotificationsUsageDescription": "Sabah rüya hatırlatması göndermek için bildirim izni gerekir."
+        "NSUserNotificationsUsageDescription": "Sabah rüya hatırlatması göndermek için bildirim izni gerekir.",
+        "CFBundleDevelopmentRegion": "tr",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E9DFEB",
+        "backgroundColor": "#F8F5F0",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "permissions": [
@@ -38,18 +42,20 @@
         {
           "backgroundColor": "#F8F5F0",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 200
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Rüyalarını sesle kaydetmek için mikrofona ihtiyaç var."
+          "microphonePermission": "Rüyanı sesle anlatabilmen için mikrofon gerekir. Ses kaydın yazıya çevrilmek üzere OpenAI'a gönderilir.",
+          "enableBackgroundPlayback": false
         }
       ],
       [
         "expo-notifications",
         {
+          "enableRemoteNotifications": false,
           "enableBackgroundRemoteNotifications": false
         }
       ],

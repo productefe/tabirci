@@ -4,12 +4,13 @@ import DateTimePicker, {
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Linking,
   Platform,
   StyleSheet,
+  Switch,
   View,
 } from 'react-native';
 
@@ -18,17 +19,16 @@ import { AppText } from '@/components/ui/app-text';
 import { ListRow } from '@/components/ui/list-row';
 import { Screen } from '@/components/ui/screen';
 import { SectionHeader } from '@/components/ui/section-header';
+import { PRIVACY_URL, TERMS_URL } from '@/constants/links';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteAccount, exportUserData } from '@/lib/account';
 import type { ConsentSnapshot } from '@/lib/ai-consent';
 import { consentStore } from '@/lib/consent-store';
 import { hapticWarning } from '@/lib/haptics';
-import {
-  getNotificationPermissionState,
-  requestNotificationPermission,
-  type NotificationPermissionState,
-} from '@/lib/permissions';
+import { morningReminder } from '@/lib/morning-reminder';
+import { requestNotificationPermission } from '@/lib/permissions';
+import type { ReminderPermission } from '@/lib/reminder';
 import { useAiConsent } from '@/providers/ai-consent-provider';
 import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
@@ -48,7 +48,7 @@ function formatTimeLabel(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-function permissionLabel(state: NotificationPermissionState): string {
+function permissionLabel(state: ReminderPermission): string {
   switch (state) {
     case 'granted':
       return 'İzin verildi';
@@ -93,15 +93,17 @@ export default function ProfileScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageTone, setMessageTone] = useState<'ok' | 'error'>('ok');
-  const [notifPermission, setNotifPermission] =
-    useState<NotificationPermissionState>('undetermined');
+  const { enabled: reminderOn, permission: notifPermission } = useSyncExternalStore(
+    morningReminder.subscribe,
+    morningReminder.getSnapshot,
+  );
 
   useFocusEffect(
     useCallback(() => {
       if (profile?.notification_time) {
         setTime(parseTime(profile.notification_time));
       }
-      void getNotificationPermissionState().then(setNotifPermission);
+      void morningReminder.sync();
       // It may have changed on another phone.
       consentStore.refresh().catch(() => {});
     }, [profile]),
@@ -139,12 +141,34 @@ export default function ProfileScreen() {
       await Linking.openSettings();
       return;
     }
-    const granted = await requestNotificationPermission();
-    setNotifPermission(granted ? 'granted' : 'denied');
-    if (!granted) {
+    const permission = await requestNotificationPermission();
+    await morningReminder.sync();
+    if (permission !== 'granted') {
       setMessageTone('error');
-      setMessage('Bildirim izni verilmedi. Sabah hatırlatması çalışmayabilir.');
+      setMessage('Bildirim izni verilmedi, sabah hatırlatması gelmez.');
     }
+  }
+
+  async function handleReminder(on: boolean) {
+    if (!user) return;
+    setMessage(null);
+    const saved = await morningReminder.setEnabled(user.id, on);
+    if (!saved) {
+      setMessageTone('error');
+      setMessage('Hatırlatma değiştirilemedi. Yeniden dene.');
+      return;
+    }
+    // Turning it on is asking for it; a refusal given before is not asked again.
+    if (on && morningReminder.getSnapshot().permission === 'undetermined') {
+      await handlePermissionAction();
+    }
+  }
+
+  function openPage(url: string) {
+    Linking.openURL(url).catch(() => {
+      setMessageTone('error');
+      setMessage('Sayfa açılamadı.');
+    });
   }
 
   async function handleExport() {
@@ -255,6 +279,20 @@ export default function ProfileScreen() {
           <SectionHeader title="Bildirimler" />
         </View>
         <ListRow
+          title="Sabah hatırlatması"
+          subtitle="Seçtiğin saatte her gün gelir"
+          right={
+            <Switch
+              accessibilityLabel="Sabah hatırlatması"
+              value={reminderOn}
+              onValueChange={(on) => void handleReminder(on)}
+              trackColor={{ true: theme.primary, false: theme.border }}
+              thumbColor={theme.surfaceElevated}
+              ios_backgroundColor={theme.border}
+            />
+          }
+        />
+        <ListRow
           title="Hatırlatma saati"
           subtitle={
             profile?.timezone
@@ -314,9 +352,24 @@ export default function ProfileScreen() {
           }
           onPress={handleConsent}
         />
+        {[
+          { title: 'Gizlilik politikası', url: PRIVACY_URL },
+          { title: 'Kullanım koşulları', url: TERMS_URL },
+        ].map(({ title, url }) => (
+          <ListRow
+            key={url}
+            title={title}
+            right={
+              <AppText variant="meta" tone="mist">
+                ›
+              </AppText>
+            }
+            onPress={() => openPage(url)}
+          />
+        ))}
         <ListRow
-          title="Gizlilik & metodoloji"
-          subtitle="Veri kullanımı ve ne yaptığımız / yapmadığımız"
+          title="Metodoloji"
+          subtitle="Ne yaptığımız / yapmadığımız"
           last={!__DEV__}
           right={
             <AppText variant="meta" tone="mist">

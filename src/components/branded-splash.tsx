@@ -46,8 +46,8 @@ export function BrandedSplashOverlay({ blocking = false }: BrandedSplashOverlayP
 
   return (
     <View
-      style={[styles.splashOverlay, blocking ? styles.splashBlocking : styles.splashFloating]}
-      pointerEvents="none">
+      style={styles.splashOverlay}
+      pointerEvents={blocking ? 'auto' : 'none'}>
       <AppText variant="brand">Tabirci</AppText>
     </View>
   );
@@ -55,15 +55,10 @@ export function BrandedSplashOverlay({ blocking = false }: BrandedSplashOverlayP
 
 const styles = StyleSheet.create({
   splashOverlay: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: BrandSplash,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1000,
-  },
-  splashBlocking: {
-    flex: 1,
-  },
-  splashFloating: {
-    ...StyleSheet.absoluteFill,
   },
 });

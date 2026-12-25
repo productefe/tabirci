@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -14,8 +15,10 @@ import { SegmentedControl } from '@/components/ui/chip';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { HIT_SLOP, MIN_TOUCH } from '@/components/ui/tokens';
+import { FORGOT_PASSWORD_URL, PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from '@/constants/links';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { authErrorMessage } from '@/lib/auth-errors';
 import { useAuth } from '@/providers/auth-provider';
 
 export default function SignInScreen() {
@@ -51,10 +54,18 @@ export default function SignInScreen() {
         : await signUpWithEmail(trimmedEmail, password);
 
     if (result.error) {
-      setError(result.error.message);
+      setError(authErrorMessage(result.error));
     }
 
     setLoading(false);
+  }
+
+  async function handleForgotPassword() {
+    try {
+      await Linking.openURL(FORGOT_PASSWORD_URL);
+    } catch {
+      setError(`E-posta uygulaması açılamadı. Bize ${SUPPORT_EMAIL} adresinden yazabilirsin.`);
+    }
   }
 
   return (
@@ -142,6 +153,20 @@ export default function SignInScreen() {
           onPress={() => void handleSubmit()}
         />
 
+        {mode === 'sign-in' ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityHint="Destek ekibine e-posta yazmak için posta uygulamasını açar"
+            disabled={loading}
+            hitSlop={HIT_SLOP}
+            onPress={() => void handleForgotPassword()}
+            style={styles.toggle}>
+            <AppText variant="link" style={styles.toggleText}>
+              Şifremi unuttum
+            </AppText>
+          </Pressable>
+        ) : null}
+
         <Pressable
           disabled={loading}
           hitSlop={HIT_SLOP}
@@ -158,13 +183,13 @@ export default function SignInScreen() {
         </Pressable>
 
         <View style={styles.legalRow}>
-          <Link href="/profile/methodology" accessibilityLabel="Gizlilik Politikası">
+          <Link href={PRIVACY_URL} accessibilityLabel="Gizlilik Politikası">
             <AppText variant="link">Gizlilik Politikası</AppText>
           </Link>
           <AppText variant="caption" tone="mist">
             {' · '}
           </AppText>
-          <Link href="/profile/methodology" accessibilityLabel="Kullanım Koşulları">
+          <Link href={TERMS_URL} accessibilityLabel="Kullanım Koşulları">
             <AppText variant="link">Kullanım Koşulları</AppText>
           </Link>
         </View>

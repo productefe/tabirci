@@ -2,7 +2,7 @@ import DateTimePicker, {
   type DateTimePickerEvent,
 } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, Switch, View } from 'react-native';
 
 import { AppButton } from '@/components/ui/app-button';
 import { AppText } from '@/components/ui/app-text';
@@ -11,10 +11,9 @@ import { Screen } from '@/components/ui/screen';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  requestMicrophonePermission,
-  requestNotificationPermission,
-} from '@/lib/permissions';
+import { morningReminder } from '@/lib/morning-reminder';
+import { requestMicrophonePermission, requestNotificationPermission } from '@/lib/permissions';
+import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
 
 function formatTimeForDb(date: Date): string {
@@ -36,6 +35,7 @@ function permissionLabel(value: boolean | null): string {
 
 export default function OnboardingPermissionsScreen() {
   const theme = useTheme();
+  const { user } = useAuth();
   const { completeOnboarding } = useProfile();
   const [time, setTime] = useState(() => {
     const initial = new Date();
@@ -44,7 +44,7 @@ export default function OnboardingPermissionsScreen() {
   });
   const [showPicker, setShowPicker] = useState(false);
   const [micGranted, setMicGranted] = useState<boolean | null>(null);
-  const [notifGranted, setNotifGranted] = useState<boolean | null>(null);
+  const [reminderOn, setReminderOn] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,27 +58,18 @@ export default function OnboardingPermissionsScreen() {
     }
   }
 
-  async function handleRequestPermissions() {
-    const [mic, notif] = await Promise.all([
-      requestMicrophonePermission(),
-      requestNotificationPermission(),
-    ]);
-    setMicGranted(mic);
-    setNotifGranted(notif);
+  async function handleMicrophone() {
+    setMicGranted(await requestMicrophonePermission());
   }
 
   async function handleFinish() {
     setLoading(true);
     setError(null);
 
-    if (micGranted === null || notifGranted === null) {
-      const [mic, notif] = await Promise.all([
-        requestMicrophonePermission(),
-        requestNotificationPermission(),
-      ]);
-      setMicGranted(mic);
-      setNotifGranted(notif);
-    }
+    if (micGranted === null) await handleMicrophone();
+    // Only with the switch left on, and at most once: a refusal is not asked again.
+    if (reminderOn) await requestNotificationPermission();
+    if (user) await morningReminder.setEnabled(user.id, reminderOn);
 
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul';
     const { error: completeError } = await completeOnboarding({
@@ -100,21 +91,39 @@ export default function OnboardingPermissionsScreen() {
       <View style={styles.copy}>
         <AppText variant="editorial">Sabah ritüeli</AppText>
         <AppText variant="body" tone="mist" style={styles.body}>
-          Her sabah “Dün gece ne gördün?” diye soralım. Saati seç; mikrofon ve bildirim izinleri
-          kaydı kolaylaştırır — reddedersen de uygulamayı kullanmaya devam edebilirsin.
+          İstersen her sabah rüyanı anlatmanı hatırlatalım. Mikrofon ve bildirim iznini vermesen de
+          uygulamayı kullanabilirsin.
         </AppText>
       </View>
 
       <View style={styles.section}>
-        <SectionHeader title="Hatırlatma" subtitle="Yerel saat dilimine göre kaydedilir" />
+        <SectionHeader title="Hatırlatma" />
         <ListRow
-          title="Bildirim saati"
-          subtitle="Dokunarak değiştir"
-          meta={formatTimeLabel(time)}
-          last
-          onPress={() => setShowPicker((v) => !v)}
+          title="Sabah hatırlatması"
+          subtitle="Açıksa, Başla’ya dokununca bildirim izni istenir."
+          last={!reminderOn}
+          right={
+            <Switch
+              accessibilityLabel="Sabah hatırlatması"
+              value={reminderOn}
+              onValueChange={setReminderOn}
+              disabled={loading}
+              trackColor={{ true: theme.primary, false: theme.border }}
+              thumbColor={theme.surfaceElevated}
+              ios_backgroundColor={theme.border}
+            />
+          }
         />
-        {showPicker ? (
+        {reminderOn ? (
+          <ListRow
+            title="Hatırlatma saati"
+            subtitle="Dokunarak değiştir"
+            meta={formatTimeLabel(time)}
+            last
+            onPress={() => setShowPicker((v) => !v)}
+          />
+        ) : null}
+        {reminderOn && showPicker ? (
           <View style={styles.pickerWrap}>
             <DateTimePicker
               value={time}
@@ -139,18 +148,13 @@ export default function OnboardingPermissionsScreen() {
           title="Mikrofon"
           subtitle="Sesle anlatmak için"
           meta={permissionLabel(micGranted)}
-        />
-        <ListRow
-          title="Bildirimler"
-          subtitle="Sabah hatırlatması için"
-          meta={permissionLabel(notifGranted)}
           last
         />
         <AppButton
-          label="İzinleri iste"
+          label="Mikrofon iznini iste"
           variant="secondary"
           disabled={loading}
-          onPress={() => void handleRequestPermissions()}
+          onPress={() => void handleMicrophone()}
         />
       </View>
 

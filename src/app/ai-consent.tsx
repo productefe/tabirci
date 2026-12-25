@@ -8,7 +8,7 @@ import { AppText } from '@/components/ui/app-text';
 import { Screen } from '@/components/ui/screen';
 import { MIN_TOUCH } from '@/components/ui/tokens';
 import { WatercolorWash } from '@/components/watercolor-wash';
-import { PRIVACY_HREF } from '@/constants/links';
+import { PRIVACY_URL } from '@/constants/links';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { consentStore } from '@/lib/consent-store';
@@ -91,8 +91,8 @@ export default function AiConsentScreen() {
         }
       </AppText>
 
-      <Link href={PRIVACY_HREF} accessibilityRole="link" style={styles.link}>
-        <AppText variant="link">Gizlilik & metodoloji</AppText>
+      <Link href={PRIVACY_URL} accessibilityRole="link" style={styles.link}>
+        <AppText variant="link">Gizlilik politikası</AppText>
       </Link>
 
       <View style={styles.actions}>

@@ -18,12 +18,16 @@ import {
   DMSans_500Medium,
   DMSans_600SemiBold,
 } from '@expo-google-fonts/dm-sans';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Keyboard } from 'react-native';
 
 import { BrandedSplashOverlay } from '@/components/branded-splash';
+import { ConnectionError } from '@/components/connection-error';
 import { DropTransitionProvider, useDropTransition } from '@/components/drop-transition';
 import { EbruTransitionProvider } from '@/components/ebru-transition';
 import { Colors, Fonts } from '@/constants/theme';
+import { useReminderSync } from '@/hooks/use-reminder-sync';
+import { launchView } from '@/lib/connection';
 import { AiConsentProvider } from '@/providers/ai-consent-provider';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 import { ProfileProvider, useProfile } from '@/providers/profile-provider';
@@ -31,7 +35,7 @@ import { VoiceRecorderProvider } from '@/providers/voice-recorder-provider';
 
 SplashScreen.preventAutoHideAsync();
 
-const SPLASH_TIMEOUT_MS = 4000;
+const FONT_TIMEOUT_MS = 4000;
 
 const navTheme: Theme = {
   ...DefaultTheme,
@@ -62,8 +66,9 @@ function useDreamAnimation() {
 
 function RootNavigator() {
   const dreamAnimation = useDreamAnimation();
-  const { session, initializing } = useAuth();
-  const { profile, loading: profileLoading } = useProfile();
+  const { session, status: authStatus, retry: retryAuth } = useAuth();
+  const { profile, status: profileState, refreshProfile } = useProfile();
+  useReminderSync();
   const [fontsLoaded, fontError] = useFonts({
     Lora_400Regular,
     Lora_500Medium,
@@ -75,18 +80,38 @@ function RootNavigator() {
   const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
-    const timeout = setTimeout(() => setTimedOut(true), SPLASH_TIMEOUT_MS);
+    const timeout = setTimeout(() => setTimedOut(true), FONT_TIMEOUT_MS);
     return () => clearTimeout(timeout);
   }, []);
 
-  const fontsReady = fontsLoaded || Boolean(fontError);
-  const bootstrapping = initializing || (!!session && profileLoading);
-  const blocking = !timedOut && (!fontsReady || bootstrapping);
-  const onboardingCompleted = profile?.onboarding_completed === true;
+  const fontsReady = fontsLoaded || Boolean(fontError) || timedOut;
+  const view = launchView({
+    auth: authStatus,
+    signedIn: !!session,
+    profile: profileState,
+    onboarded: profile?.onboarding_completed === true,
+  });
+  const blocking = !fontsReady || view === 'loading';
+  const offline = !blocking && view === 'offline';
+
+  // Mounted with the first real page and kept from then on. After signing in, the
+  // sign-in page stays underneath until the profile says where to go.
+  const [mounted, setMounted] = useState(false);
+  if (!mounted && !blocking && !offline) setMounted(true);
+
+  useEffect(() => {
+    if (offline) Keyboard.dismiss();
+  }, [offline]);
+
+  const retry = useCallback(async () => {
+    // Reading the profile needs a valid session, so that one always comes first.
+    await retryAuth();
+    await refreshProfile();
+  }, [refreshProfile, retryAuth]);
 
   return (
     <EbruTransitionProvider>
-      {!blocking ? (
+      {mounted ? (
         <ThemeProvider value={navTheme}>
           <StatusBar style="dark" />
           <Stack
@@ -100,7 +125,7 @@ function RootNavigator() {
               headerShadowVisible: false,
               contentStyle: { backgroundColor: Colors.background },
             }}>
-            <Stack.Protected guard={!!session && onboardingCompleted}>
+            <Stack.Protected guard={view === 'app'}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="dream" options={{ headerShown: false, ...dreamAnimation }} />
               <Stack.Screen
@@ -114,19 +139,20 @@ function RootNavigator() {
                 />
               ) : null}
             </Stack.Protected>
-            <Stack.Protected guard={!!session && !onboardingCompleted}>
+            <Stack.Protected guard={view === 'onboarding'}>
               <Stack.Screen name="onboarding" options={{ headerShown: false }} />
             </Stack.Protected>
-            <Stack.Protected guard={!session}>
+            <Stack.Protected guard={view !== 'app' && view !== 'onboarding'}>
               <Stack.Screen name="sign-in" options={{ headerShown: false }} />
             </Stack.Protected>
             <Stack.Screen
               name="profile/methodology"
-              options={{ title: 'Gizlilik & metodoloji', headerBackTitle: 'Geri' }}
+              options={{ title: 'Metodoloji', headerBackTitle: 'Geri' }}
             />
           </Stack>
         </ThemeProvider>
       ) : null}
+      {offline ? <ConnectionError onRetry={retry} /> : null}
       <BrandedSplashOverlay blocking={blocking} />
     </EbruTransitionProvider>
   );

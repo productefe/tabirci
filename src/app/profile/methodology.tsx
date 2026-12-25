@@ -30,8 +30,8 @@ export default function MethodologyScreen() {
       <AppText variant="subtitle">Verilerin</AppText>
       <AppText variant="body" tone="mist" style={styles.body}>
         Rüyaların ve yorumların sana aittir. İstediğin zaman JSON olarak dışa aktarabilir veya
-        hesabını silerek tüm verilerini kaldırabilirsin. Ses dosyaları varsayılan olarak
-        transkripsiyon sonrası silinir.
+        hesabını silerek tüm verilerini kaldırabilirsin. Ses kaydın yazıya
+        çevrilince silinir; çevrilemeyen kayıt, yeniden deneyebilmen için saklanabilir.
       </AppText>
 
       <Disclaimer />

@@ -14,9 +14,11 @@ if (!supabaseUrl || !supabaseKey) {
 /** Expo web static rendering runs this module in Node, where AsyncStorage touches `window`. */
 const isWebSsr = Platform.OS === 'web' && typeof window === 'undefined';
 
+const storage = isWebSsr ? undefined : AsyncStorage;
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    storage: isWebSsr ? undefined : AsyncStorage,
+    storage,
     autoRefreshToken: !isWebSsr,
     persistSession: !isWebSsr,
     detectSessionInUrl: false,
@@ -31,4 +33,22 @@ if (!isWebSsr) {
       supabase.auth.stopAutoRefresh();
     }
   });
+}
+
+let renewing: Promise<unknown> | null = null;
+
+/**
+ * Renews the stored session right now. After a failure the shared client repeats
+ * that failure for a minute without asking the server, so "Yeniden dene" needs a
+ * client without that memory; the shared one then finds the new session in storage.
+ */
+export function renewStoredSession(): Promise<unknown> {
+  renewing ??= createClient(supabaseUrl!, supabaseKey!, {
+    auth: { storage, autoRefreshToken: false, persistSession: true, detectSessionInUrl: false },
+  })
+    .auth.getSession()
+    .finally(() => {
+      renewing = null;
+    });
+  return renewing;
 }

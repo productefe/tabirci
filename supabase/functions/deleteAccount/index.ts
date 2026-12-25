@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { removeAllAudio } from "./audio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,12 +48,15 @@ Deno.serve(async (req: Request) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
-    // Remove audio leftovers if any
-    const { data: files } = await admin.storage.from("dream-audio").list(user.id);
-    if (files && files.length > 0) {
-      await admin.storage
-        .from("dream-audio")
-        .remove(files.map((file) => `${user.id}/${file.name}`));
+    // First, while the account still exists: if this fails the user can try again.
+    try {
+      await removeAllAudio(admin.storage.from("dream-audio"), user.id);
+    } catch (error) {
+      console.error("audio cleanup failed", error instanceof Error ? error.message : error);
+      return jsonResponse(
+        { error: "Ses kayıtların silinemediği için hesabın silinmedi. Yeniden dene." },
+        500,
+      );
     }
 
     // Cascades via FK from profiles/dreams

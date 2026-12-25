@@ -4,10 +4,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 
+import {
+  profileStatus,
+  settleProfile,
+  withTimeout,
+  type ProfileState,
+  type ProfileStatus,
+} from '@/lib/connection';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -22,132 +30,113 @@ export type Profile = {
 
 type ProfileContextValue = {
   profile: Profile | null;
-  loading: boolean;
+  /** `failed`: the profile has never been read, so nothing may be assumed about it. */
+  status: ProfileStatus;
   refreshProfile: () => Promise<void>;
   completeOnboarding: (input: {
     notificationTime: string;
     timezone: string;
   }) => Promise<{ error: Error | null }>;
   updateProfileSettings: (input: {
-    notificationTime?: string;
+    notificationTime: string;
   }) => Promise<{ error: Error | null }>;
 };
+
+const COLUMNS = 'id, display_name, notification_time, timezone, onboarding_completed, created_at';
+const TIMEOUT_MS = 8000;
+
+const NO_SESSION = 'Oturum bulunamadı.';
+const NOT_SAVED = 'Kaydedilemedi. Bağlantına bakıp yeniden dene.';
+
+/** Reads the profile, creating it on the first sign-in. Throws when it cannot. */
+async function fetchProfile(userId: string, email: string | undefined): Promise<Profile> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select(COLUMNS)
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  if (data) return data as Profile;
+
+  const { data: created, error: createError } = await supabase
+    .from('profiles')
+    .insert({
+      id: userId,
+      display_name: email?.split('@')[0] ?? null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul',
+    })
+    .select(COLUMNS)
+    .single();
+  if (createError) throw createError;
+  return created as Profile;
+}
 
 const ProfileContext = createContext<ProfileContextValue | undefined>(undefined);
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const userId = user?.id ?? null;
+  const email = user?.email;
+  const [state, setState] = useState<ProfileState<Profile> | null>(null);
+  /** Answers for an account that has since signed out are dropped. */
+  const currentUser = useRef<string | null>(null);
 
   const refreshProfile = useCallback(async () => {
-    if (!user) {
-      setProfile(null);
-      setLoading(false);
-      return;
+    if (!userId) return;
+    let loaded: Profile | null = null;
+    try {
+      loaded = await withTimeout(fetchProfile(userId, email), TIMEOUT_MS);
+    } catch (error) {
+      console.warn('Failed to load profile', (error as Error).message);
     }
-
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(
-        'id, display_name, notification_time, timezone, onboarding_completed, created_at',
-      )
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (error) {
-      console.error('Failed to load profile', error.message);
-      setProfile(null);
-      setLoading(false);
-      return;
-    }
-
-    if (!data) {
-      const { data: created, error: createError } = await supabase
-        .from('profiles')
-        .insert({
-          id: user.id,
-          display_name: user.email?.split('@')[0] ?? null,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul',
-        })
-        .select(
-          'id, display_name, notification_time, timezone, onboarding_completed, created_at',
-        )
-        .single();
-
-      if (createError) {
-        console.error('Failed to create profile', createError.message);
-        setProfile(null);
-      } else {
-        setProfile(created as Profile);
-      }
-      setLoading(false);
-      return;
-    }
-
-    setProfile(data as Profile);
-    setLoading(false);
-  }, [user]);
+    if (currentUser.current !== userId) return;
+    setState((previous) => settleProfile(previous, userId, loaded));
+  }, [userId, email]);
 
   useEffect(() => {
+    currentUser.current = userId;
     void refreshProfile();
-  }, [refreshProfile]);
+  }, [refreshProfile, userId]);
+
+  const save = useCallback(
+    async (patch: Partial<Profile>) => {
+      if (!userId) return { error: new Error(NO_SESSION) };
+      try {
+        const { data, error } = await withTimeout(
+          supabase.from('profiles').update(patch).eq('id', userId).select(COLUMNS).single(),
+          TIMEOUT_MS,
+        );
+        if (error) throw error;
+        if (currentUser.current === userId) {
+          setState((previous) => settleProfile(previous, userId, data as Profile));
+        }
+        return { error: null };
+      } catch (error) {
+        console.warn('Failed to save profile', (error as Error).message);
+        return { error: new Error(NOT_SAVED) };
+      }
+    },
+    [userId],
+  );
 
   const completeOnboarding = useCallback(
-    async ({ notificationTime, timezone }: { notificationTime: string; timezone: string }) => {
-      if (!user) {
-        return { error: new Error('Oturum bulunamadı.') };
-      }
-
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          notification_time: notificationTime,
-          timezone,
-          onboarding_completed: true,
-        })
-        .eq('id', user.id);
-
-      if (error) {
-        return { error: new Error(error.message) };
-      }
-
-      await refreshProfile();
-      return { error: null };
-    },
-    [refreshProfile, user],
+    ({ notificationTime, timezone }: { notificationTime: string; timezone: string }) =>
+      save({ notification_time: notificationTime, timezone, onboarding_completed: true }),
+    [save],
   );
 
   const updateProfileSettings = useCallback(
-    async ({ notificationTime }: { notificationTime?: string }) => {
-      if (!user) {
-        return { error: new Error('Oturum bulunamadı.') };
-      }
-
-      const patch: Record<string, string> = {};
-      if (notificationTime) patch.notification_time = notificationTime;
-
-      const { error } = await supabase.from('profiles').update(patch).eq('id', user.id);
-      if (error) {
-        return { error: new Error(error.message) };
-      }
-
-      await refreshProfile();
-      return { error: null };
-    },
-    [refreshProfile, user],
+    ({ notificationTime }: { notificationTime: string }) =>
+      save({ notification_time: notificationTime }),
+    [save],
   );
 
+  const status = profileStatus(state, userId);
+  const profile = state && state.userId === userId ? state.profile : null;
+
   const value = useMemo(
-    () => ({
-      profile,
-      loading,
-      refreshProfile,
-      completeOnboarding,
-      updateProfileSettings,
-    }),
-    [profile, loading, refreshProfile, completeOnboarding, updateProfileSettings],
+    () => ({ profile, status, refreshProfile, completeOnboarding, updateProfileSettings }),
+    [profile, status, refreshProfile, completeOnboarding, updateProfileSettings],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

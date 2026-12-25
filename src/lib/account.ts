@@ -1,3 +1,4 @@
+import { clearDreamDraft } from '@/lib/dream-draft';
 import { supabase } from '@/lib/supabase';
 
 export type ExportPayload = {
@@ -124,6 +125,8 @@ export async function deleteAccount(): Promise<{ error: Error | null }> {
     return { error: new Error(error.message) };
   }
 
+  // Also the unsaved text of a dream, which signing out alone keeps.
+  clearDreamDraft();
   await supabase.auth.signOut();
   return { error: null };
 }
