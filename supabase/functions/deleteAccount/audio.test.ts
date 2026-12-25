@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type AudioBucket, PAGE_SIZE, removeAllAudio } from "./audio.ts";
+import { type AudioBucket, PAGE_SIZE } from "../_shared/audio.ts";
+import { removeAllAudio } from "./audio.ts";
 
 /** Behaves like Storage: one level per listing, capped pages, folders without an id. */
 function fakeBucket(paths: string[], broken: { list?: boolean; remove?: boolean; ignore?: boolean } = {}) {

@@ -1,5 +1,7 @@
 import type { Emotion } from '@/constants/taxonomies';
 import type { DreamInputType } from '@/lib/dream-draft';
+import { createPendingAudio } from '@/lib/pending-audio';
+import { isGoneFromServer, type TranscriptionResult } from '@/lib/send-recording';
 import { supabase } from '@/lib/supabase';
 
 export type DreamRow = {
@@ -135,6 +137,11 @@ export async function fetchRecentDream(limit = 1): Promise<DreamRow[]> {
   return (data as DreamRow[]) ?? [];
 }
 
+export const pendingAudio = createPendingAudio(async (path) => {
+  const { error } = await supabase.storage.from('dream-audio').remove([path]);
+  return !error;
+});
+
 export async function uploadDreamAudio(localUri: string, userId: string): Promise<{ path: string; error: Error | null }> {
   const extension = localUri.split('.').pop()?.toLowerCase() || 'm4a';
   const path = `${userId}/${Date.now()}.${extension}`;
@@ -149,10 +156,12 @@ export async function uploadDreamAudio(localUri: string, userId: string): Promis
         ? 'audio/wav'
         : 'audio/mp4';
 
-  const { error } = await supabase.storage.from('dream-audio').upload(path, arrayBuffer, {
-    contentType,
-    upsert: false,
-  });
+  const { error } = await pendingAudio.hold(path, () =>
+    supabase.storage.from('dream-audio').upload(path, arrayBuffer, {
+      contentType,
+      upsert: false,
+    }),
+  );
 
   if (error) {
     return { path: '', error: new Error(error.message) };
@@ -161,42 +170,39 @@ export async function uploadDreamAudio(localUri: string, userId: string): Promis
   return { path, error: null };
 }
 
-/** Best effort: deletes an uploaded recording that will not be transcribed. */
-export async function removeDreamAudio(path: string): Promise<void> {
-  const { error } = await supabase.storage.from('dream-audio').remove([path]);
-  if (error) console.warn('remove dream audio', error.message);
-}
-
 export async function transcribeDreamAudio(input: {
   path: string;
   durationSeconds: number;
-}): Promise<{ transcript: string | null; error: Error | null }> {
-  const { data, error } = await supabase.functions.invoke('transcribeDream', {
-    body: {
-      path: input.path,
-      durationSeconds: input.durationSeconds,
-    },
-  });
+}): Promise<TranscriptionResult> {
+  const { data, error } = await pendingAudio.hold(input.path, () =>
+    supabase.functions.invoke('transcribeDream', {
+      body: {
+        path: input.path,
+        durationSeconds: input.durationSeconds,
+      },
+    }),
+  );
 
-  if (data?.error) {
-    return { transcript: null, error: new Error(String(data.error)) };
+  if (!error && !data?.error) {
+    pendingAudio.forget(input.path);
+    return { transcript: String(data?.transcript ?? ''), error: null, code: null };
   }
 
-  if (error) {
-    // Functions sometimes put JSON body on the error context
-    const context = (error as { context?: Response }).context;
-    if (context) {
-      try {
-        const payload = await context.json();
-        if (payload?.error) {
-          return { transcript: null, error: new Error(String(payload.error)) };
-        }
-      } catch {
-        // fall through
-      }
+  let payload = data;
+  // Functions sometimes put JSON body on the error context
+  const context = (error as { context?: Response } | null)?.context;
+  if (!payload?.error && context) {
+    try {
+      payload = await context.json();
+    } catch {
+      // Not from the function itself.
     }
-    return { transcript: null, error: new Error(error.message) };
   }
-
-  return { transcript: String(data?.transcript ?? ''), error: null };
+  const code = typeof payload?.code === 'string' ? payload.code : null;
+  if (isGoneFromServer(code)) pendingAudio.forget(input.path);
+  return {
+    transcript: null,
+    error: new Error(String(payload?.error ?? error?.message)),
+    code,
+  };
 }

@@ -11,6 +11,7 @@ import {
 
 import { SignUpWithoutSessionError } from '@/lib/auth-errors';
 import { TimeoutError, withTimeout, type AuthStatus } from '@/lib/connection';
+import { pendingAudio } from '@/lib/dreams';
 import { renewStoredSession, supabase } from '@/lib/supabase';
 
 type AuthContextValue = {
@@ -101,7 +102,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: null };
       },
       signOut: async () => {
-        await supabase.auth.signOut();
+        // First: once signed out, the storage rules no longer allow it.
+        await pendingAudio.close();
+        try {
+          await supabase.auth.signOut();
+        } finally {
+          pendingAudio.reopen();
+        }
       },
     }),
     [session, status, retry],

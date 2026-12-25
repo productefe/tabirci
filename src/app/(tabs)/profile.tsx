@@ -239,6 +239,12 @@ export default function ProfileScreen() {
     );
   }
 
+  async function handleSignOut() {
+    setBusy(true);
+    await signOut();
+    setBusy(false);
+  }
+
   function handleDelete() {
     void hapticWarning();
     Alert.alert(
@@ -415,7 +421,7 @@ export default function ProfileScreen() {
           label="Çıkış yap"
           variant="ghost"
           disabled={busy}
-          onPress={() => void signOut()}
+          onPress={() => void handleSignOut()}
         />
         <View style={styles.accountDanger}>
           <AppText variant="caption" tone="mist" style={styles.dangerBody}>

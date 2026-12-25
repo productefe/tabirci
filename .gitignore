@@ -40,6 +40,9 @@ scripts/out/
 # supabase cli
 supabase/.temp/
 
+# vercel cli
+.vercel/
+
 # typescript
 *.tsbuildinfo
 

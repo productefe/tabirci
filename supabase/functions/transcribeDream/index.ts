@@ -1,6 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CONSENT_REQUIRED, hasAiConsent } from "../_shared/consent.ts";
+import { transcribeAudio } from "../_shared/llm.ts";
+import { transcribeRecording } from "./transcription.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -95,54 +97,14 @@ Deno.serve(async (req: Request) => {
 
     let transcribed = false;
     try {
-      const { data: fileData, error: downloadError } = await admin.storage
-        .from("dream-audio")
-        .download(path);
-
-      if (downloadError || !fileData) {
-        return jsonResponse(
-          { error: downloadError?.message ?? "Ses dosyası indirilemedi." },
-          400,
-        );
-      }
-
-      const form = new FormData();
-      form.append(
-        "file",
-        new File([fileData], path.split("/").pop() ?? "dream.m4a", {
-          type: fileData.type || "audio/mp4",
-        }),
+      const outcome = await transcribeRecording(
+        admin.storage.from("dream-audio"),
+        path,
+        transcribeAudio,
       );
-      form.append("model", "whisper-1");
-      form.append("language", "tr");
-      form.append("response_format", "json");
-
-      const whisperResponse = await fetch(
-        "https://api.openai.com/v1/audio/transcriptions",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${openaiKey}`,
-          },
-          body: form,
-        },
-      );
-
-      if (!whisperResponse.ok) {
-        const detail = await whisperResponse.text();
-        return jsonResponse(
-          { error: `Whisper hatası: ${whisperResponse.status} ${detail}` },
-          502,
-        );
-      }
-
-      const whisperJson = await whisperResponse.json();
-      const transcript = String(whisperJson.text ?? "").trim();
+      if (!outcome.ok) return jsonResponse(outcome.body, outcome.status);
       transcribed = true;
-
-      await admin.storage.from("dream-audio").remove([path]);
-
-      return jsonResponse({ transcript, durationSeconds });
+      return jsonResponse({ transcript: outcome.transcript, durationSeconds });
     } finally {
       if (!transcribed) {
         const { error: refundError } = await admin.rpc("refund_voice_quota", {

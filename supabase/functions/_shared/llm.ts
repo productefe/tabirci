@@ -99,6 +99,60 @@ export async function completeJson(
   }
 }
 
+const TRANSCRIPTION_PRESET = "gpt-transcribe";
+
+/** Below the 150 seconds an Edge Function may take, so the quota can still be given back. */
+const TRANSCRIPTION_TIMEOUT_MS = 120_000;
+
+/** `code` is safe to log: an HTTP status or a fixed word, never the provider's text. */
+export class TranscriptionError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(`transcription failed: ${code}`);
+    this.name = "TranscriptionError";
+    this.code = code;
+  }
+}
+
+/** The older models know only the singular field; sending both is an error. */
+function languageField(model: string): string {
+  return model.startsWith("whisper") || model.startsWith("gpt-4o") ? "language" : "languages[]";
+}
+
+/** Turkish speech to text; the secret `TRANSCRIPTION_MODEL` overrides the model. */
+export async function transcribeAudio(
+  file: File,
+  timeoutMs = TRANSCRIPTION_TIMEOUT_MS,
+): Promise<string> {
+  const apiKey = Deno.env.get("OPENAI_API_KEY");
+  if (!apiKey) throw new TranscriptionError("no_api_key");
+
+  const model = Deno.env.get("TRANSCRIPTION_MODEL")?.trim() || TRANSCRIPTION_PRESET;
+  const form = new FormData();
+  form.append("file", file);
+  form.append("model", model);
+  form.append(languageField(model), "tr");
+  form.append("response_format", "json");
+
+  try {
+    const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) throw new TranscriptionError(String(response.status));
+    const { text } = await response.json();
+    if (typeof text !== "string") throw new TranscriptionError("invalid_response");
+    return text.trim();
+  } catch (error) {
+    if (error instanceof TranscriptionError) throw error;
+    const name = error instanceof Error ? error.name : "";
+    if (name === "TimeoutError") throw new TranscriptionError("timeout");
+    throw new TranscriptionError(name === "SyntaxError" ? "invalid_response" : "network");
+  }
+}
+
 export function parseJsonObject<T>(raw: string): T {
   return JSON.parse(raw) as T;
 }

@@ -17,8 +17,9 @@ import { useSharedValue, withTiming, type SharedValue } from 'react-native-reani
 import { normalizeMetering, reachedRecordingLimit, type VoiceStatus } from '@/lib/capture';
 import { consentStore } from '@/lib/consent-store';
 import { clearDreamDraft, getDreamDraft, setDreamDraft } from '@/lib/dream-draft';
-import { removeDreamAudio, transcribeDreamAudio, uploadDreamAudio } from '@/lib/dreams';
+import { pendingAudio, transcribeDreamAudio, uploadDreamAudio } from '@/lib/dreams';
 import { hapticLight } from '@/lib/haptics';
+import { sendRecording } from '@/lib/send-recording';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -82,6 +83,15 @@ async function deleteLocal(uri: string): Promise<void> {
     await FileSystem.deleteAsync(uri, { idempotent: true });
   } catch {
     // The cache directory is cleaned by the system anyway.
+  }
+}
+
+async function localCopyExists(uri: string): Promise<boolean> {
+  try {
+    return (await FileSystem.getInfoAsync(uri)).exists;
+  } catch {
+    // Cannot be told, as on the web: the upload will find out.
+    return true;
   }
 }
 
@@ -192,41 +202,24 @@ export function VoiceRecorderProvider({ children }: { children: ReactNode }) {
         }
       }
       if (id !== run.current) return;
-      if (!current.uri) throw new Error('Kayıt dosyası bulunamadı.');
+      const uri = current.uri;
+      if (!uri) throw new Error('Kayıt dosyası bulunamadı.');
 
       // Read from the account now: it may have been withdrawn on another phone.
       await consentStore.assertFresh();
       if (id !== run.current) return;
 
       const durationSeconds = Math.max(1, Math.round(current.millis / 1000));
-      const reused = current.path;
-      if (!current.path) {
-        const { path, error: uploadError } = await uploadDreamAudio(current.uri, current.owner);
-        if (id !== run.current) {
-          if (path) void removeDreamAudio(path);
-          return;
-        }
-        if (uploadError) throw uploadError;
-        current.path = path;
-      }
-
-      const { transcript, error: transcribeError } = await transcribeDreamAudio({
-        path: current.path,
-        durationSeconds,
+      const transcript = await sendRecording(current, {
+        hasLocalCopy: () => localCopyExists(uri),
+        upload: () => uploadDreamAudio(uri, current.owner),
+        transcribe: (path) => transcribeDreamAudio({ path, durationSeconds }),
+        discard: (path) => void pendingAudio.discard(path),
+        isCurrent: () => id === run.current,
       });
-      if (id !== run.current) return;
-      if (transcribeError) {
-        if (reused) {
-          // The copy may be gone from the server: upload afresh next time.
-          void removeDreamAudio(reused);
-          current.path = null;
-        }
-        throw transcribeError;
-      }
-      // The function deletes the uploaded copy once it has been read.
-      current.path = null;
+      if (transcript === null) return;
 
-      const text = (transcript ?? '').trim();
+      const text = transcript.trim();
       if (text.length < 3) {
         throw new Error('Ses anlaşılamadı. Yeniden dene veya yazarak devam et.');
       }
@@ -238,7 +231,7 @@ export function VoiceRecorderProvider({ children }: { children: ReactNode }) {
         durationSeconds,
       });
       take.current = null;
-      void deleteLocal(current.uri);
+      void deleteLocal(uri);
       setStatus('done');
     } catch (e) {
       if (id !== run.current) return;
@@ -290,7 +283,7 @@ export function VoiceRecorderProvider({ children }: { children: ReactNode }) {
         }
       }
       if (current?.uri) await deleteLocal(current.uri);
-      if (current?.path && from === 'failed') await removeDreamAudio(current.path);
+      if (current?.path && from === 'failed') await pendingAudio.discard(current.path);
     })();
   }, [level, recorder, setStatus]);
 
